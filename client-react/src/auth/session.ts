@@ -12,7 +12,12 @@ export function decodeIdentity(token: string | null): Identity | null {
       value.managedProfiles.every((id) => Number.isSafeInteger(id) && id > 0) &&
       typeof value.exp === "number" &&
       value.exp > Date.now() / 1000
-      ? value
+      ? {
+          ...value,
+          name: typeof value.name === "string" ? value.name.trim() : undefined,
+          email:
+            typeof value.email === "string" ? value.email.trim() : undefined,
+        }
       : null;
   } catch {
     return null;
