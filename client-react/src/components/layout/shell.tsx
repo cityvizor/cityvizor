@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useIdentity, hasAccess, hasRole, logout } from "@/auth/auth-store";
+import { identityScope } from "@/auth/session";
 import { Button, Notice } from "@/components/ui/primitives";
 import { useAssignedProfiles } from "@/features/profiles/use-assigned-profiles";
 export function Shell() {
@@ -25,6 +26,19 @@ export function Shell() {
       </main>
     );
   const admin = hasRole("admin");
+  const accountFooter = (
+    <div className="sidebar-bottom">
+      <strong className={identity.name ? undefined : "sidebar-account-address"}>
+        {identity.name || identity.email || identity.login}
+      </strong>
+      <small>{admin ? "Globální administrátor" : "Správce profilů"}</small>
+      <a href="/admin/">Původní administrace</a>
+      <Button onClick={logout}>
+        <LogOut size={16} />
+        Odhlásit
+      </Button>
+    </div>
+  );
   const navigation = (
     <nav
       className={admin ? undefined : "assigned-profile-nav"}
@@ -85,15 +99,7 @@ export function Shell() {
           <small>Administrace</small>
         </a>
         {navigation}
-        <div className="sidebar-bottom">
-          <strong>{identity.login}</strong>
-          <small>{admin ? "Globální administrátor" : "Správce profilů"}</small>
-          <a href="/admin/">Původní administrace</a>
-          <Button onClick={logout}>
-            <LogOut size={16} />
-            Odhlásit
-          </Button>
-        </div>
+        {accountFooter}
       </aside>
       <div className="workspace-area">
         <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -119,28 +125,12 @@ export function Shell() {
                 <small>Administrace</small>
               </a>
               {navigation}
-              <div className="sidebar-bottom">
-                <strong>{identity.login}</strong>
-                <small>
-                  {admin ? "Globální administrátor" : "Správce profilů"}
-                </small>
-                <a href="/admin/">Původní administrace</a>
-                <Button onClick={logout}>
-                  <LogOut size={16} />
-                  Odhlásit
-                </Button>
-              </div>
+              {accountFooter}
             </Dialog.Popup>
           </Dialog.Portal>
         </Dialog.Root>
         <main className="workspace">
-          <div
-            key={JSON.stringify([
-              identity.id,
-              identity.roles,
-              identity.managedProfiles,
-            ])}
-          >
+          <div key={identityScope(identity)}>
             <Outlet />
           </div>
         </main>

@@ -11,14 +11,22 @@ let renewing: Promise<void> | null = null;
 export function refreshFromStorage() {
   const next = decode(localStorage.getItem("id_token"));
   const nextSignature = identityScope(next);
-  if (signature !== nextSignature) {
+  const scopeChanged = signature !== nextSignature;
+  if (
+    !scopeChanged &&
+    current?.name === next?.name &&
+    current?.email === next?.email
+  )
+    return;
+
+  current = next;
+  if (scopeChanged) {
     generation++;
     signature = nextSignature;
-    current = next;
     void queryClient.cancelQueries();
     queryClient.clear();
-    listeners.forEach((fn) => fn());
   }
+  listeners.forEach((fn) => fn());
 }
 export function useIdentity() {
   return useSyncExternalStore(

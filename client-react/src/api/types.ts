@@ -49,6 +49,8 @@ export interface ProfileManager {
 export interface Identity {
   id: number;
   login: string;
+  name?: string;
+  email?: string;
   roles: string[];
   managedProfiles: number[];
   exp: number;

@@ -54,6 +54,15 @@ small {
   display: flex;
   min-height: 100vh;
 }
+.sidebar,
+.nav-drawer {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sidebar > *,
+.nav-drawer > * {
+  flex-shrink: 0;
+}
 .sidebar {
   width: 236px;
   flex: none;
@@ -112,6 +121,12 @@ small {
   display: grid;
   gap: 12px;
   font-size: 14px;
+}
+.sidebar-bottom strong {
+  overflow-wrap: anywhere;
+}
+.sidebar-account-address {
+  font-size: 13px;
 }
 .workspace-area {
   margin-left: 236px;
@@ -753,9 +768,6 @@ button:disabled {
 }
 .nav-drawer nav a[data-status="active"] {
   background: #edf3ff;
-}
-.assigned-profile-nav {
-  overflow: auto;
 }
 .assigned-profile-nav svg {
   flex: none;
