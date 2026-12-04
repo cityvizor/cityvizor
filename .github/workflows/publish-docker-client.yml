@@ -9,6 +9,7 @@ on:
       - 'dependabot/**'
     paths:
       - 'client/**'
+      - 'client-react/**'
       - '.github/workflows/publish-docker-client.yml'
     tags:
       - '*'
@@ -19,12 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@master
-      - name: Publish landing-page to Registry
+      - name: Publish Angular and React client to Registry
         uses: elgohr/Publish-Docker-Github-Action@v5
         with:
           name: cityvizor/cityvizor-client
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-          workdir: client
+          context: .
+          dockerfile: client/Dockerfile
           buildoptions: "--target prod"
           tags: ${{ github.ref_name }}

@@ -1,0 +1,14 @@
+# The shared client image needs only these two frontend packages.
+**
+!client/
+!client/**
+!client-react/
+!client-react/**
+**/node_modules
+**/dist
+**/dist-www
+**/test-results
+**/playwright-report
+**/.env*
+**/.git
+**/e2e

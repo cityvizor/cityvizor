@@ -41,6 +41,7 @@ export const aclRoles = {
 
   admin: {
     can: {
+      "admin-monitoring:read": true,
       "profiles:list": true,
       "profiles:read": true,
       "profiles:write": true,
@@ -48,6 +49,7 @@ export const aclRoles = {
       "profile-years:read": true,
       "profile-years:write": true,
       "profile-imports:list": true,
+      "profile-managers:list": true,
       "profile-accounting:list": true,
       "profile-accounting:write": true,
       "users:list": true,
@@ -73,6 +75,7 @@ export const aclRoles = {
       "profile-years:read": req => isManagedProfile(req),
       "profile-years:write": req => isManagedProfile(req),
       "profile-imports:list": req => isManagedProfile(req),
+      "profile-managers:list": req => isManagedProfile(req),
       "profile-accounting:list": req => isManagedProfile(req),
       "profile-accounting:write": req => isManagedProfile(req),
       "options:read": true,
