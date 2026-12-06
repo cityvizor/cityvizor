@@ -56,6 +56,17 @@ API_PROXY_TARGET=http://localhost:3000. V Compose vývoji je nastavený interní
 server.cityvizor:3000. Proměnná patří dev serveru, není v browserovém bundlu.
 Port 5173 má vlastní localStorage a nesdílí přihlášení s portem 4200.
 
+React se spustí, když `GET /api/public/features` vrátí `"react-admin": true`.
+Migrace zakládá flag vypnutý. Po aplikaci migrace ho pro místní vývoj zapnete
+v databázi, kterou používá vývojové API.
+
+```sql
+UPDATE app.feature_flags SET enabled = true WHERE name = 'react-admin';
+```
+
+Při vypnutém nebo nedostupném flagu přesměruje nové načtení Reactu na `/login`.
+Původní přihlašovací formulář je dostupný na společném originu obou klientů.
+
 ## Stručné ověření
 
     pnpm --dir client-react lint
@@ -65,8 +76,8 @@ Port 5173 má vlastní localStorage a nesdílí přihlášení s portem 4200.
 
 Build obsahuje TypeScript, není potřeba současně opakovat check-types.
 Root nabízí dev:react, build:react, check:react a test:e2e:react.
-E2E mají **16 klíčových scénářů** v e2e/admin.spec.ts, e2e/monitoring.spec.ts, e2e/user-assignments.spec.ts a e2e/profile-managers.spec.ts
-(11 původních + 3 monitoring + kompatibilní načítání přiřazení). Používají stávající
+E2E mají **17 klíčových scénářů** v e2e/admin.spec.ts, e2e/monitoring.spec.ts, e2e/user-assignments.spec.ts a e2e/profile-managers.spec.ts.
+Používají stávající
 root Playwright/Chromium, dva workery, dot výstup a pouze umělé API fixtures.
 Nepotvrzují DB, skutečnou autorizaci ani import workerem. Screenshot a kontext
 vznikají jen při selhání v ignorovaném client-react/test-results/.

@@ -98,7 +98,9 @@ test("nastavení zachová draft při uploadu i souběžném ukládání", async 
   state,
 }) => {
   await page.route("**/api/public/features", (route) =>
-    route.fulfill({ json: { "exclude-internal-transfers": false } }),
+    route.fulfill({
+      json: { "react-admin": true, "exclude-internal-transfers": false },
+    }),
   );
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));

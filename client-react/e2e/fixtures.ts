@@ -107,7 +107,10 @@ export const test = base.extend<{ state: State }>({
         if (path === "/api/account/login/renew")
           return route.fulfill({ contentType: "text/plain", body: token() });
         if (path === "/api/public/features")
-          return reply({ "exclude-internal-transfers": true });
+          return reply({
+            "react-admin": true,
+            "exclude-internal-transfers": true,
+          });
         if (path === "/api/admin/pbo-categories")
           return reply([
             { pboCategoryId: "school", pboCategoryCsName: "Školství" },
