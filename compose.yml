@@ -45,7 +45,8 @@ services:
   client.cityvizor:
     image: cityvizor-client
     build:
-      context: ./client
+      context: .
+      dockerfile: client/Dockerfile
       target: prod
     container_name: client.cityvizor
     environment:

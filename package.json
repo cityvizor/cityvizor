@@ -12,7 +12,11 @@
     "create-admin": "cd server && npm run create-admin",
     "lint": "cd server && npm run lint && cd ../client && npm run lint && cd ../landing-page && npm run lint",
     "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e:headed": "playwright test --headed",
+    "dev:react": "pnpm --dir client-react dev",
+    "build:react": "pnpm --dir client-react build",
+    "check:react": "pnpm --dir client-react check-types && pnpm --dir client-react lint && pnpm --dir client-react format:check",
+    "test:e2e:react": "playwright test --config=playwright.react.config.ts"
   },
   "keywords": [
     "opendata",

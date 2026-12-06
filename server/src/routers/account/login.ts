@@ -17,6 +17,17 @@ import { UserRecord, UserProfileRecord } from "../../schema";
 import { DateTime } from "luxon";
 import { UserToken } from "../../schema/user";
 
+const maxDisplayClaimBytes = 512;
+
+function displayClaim(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed &&
+    trimmed.length <= maxDisplayClaimBytes &&
+    Buffer.byteLength(JSON.stringify(trimmed)) <= maxDisplayClaimBytes
+    ? trimmed
+    : undefined;
+}
+
 async function createToken(tokenData: object, validity): Promise<string> {
   // set validity
   const tokenOptions = {
@@ -44,7 +55,7 @@ router.post(
   schema.validate({ body: loginSchema }),
   async (req, res) => {
     const user = await db<UserRecord>("app.users")
-      .select("id", "login", "password", "role")
+      .select("id", "login", "name", "email", "password", "role")
       .where("login", "like", req.body.username)
       .first();
 
@@ -59,6 +70,8 @@ router.post(
       const tokenData: UserToken = {
         id: user.id,
         login: user.login,
+        name: displayClaim(user.name),
+        email: displayClaim(user.email),
         roles: ["user", user.role],
         managedProfiles: await db<UserProfileRecord>("app.user_profiles")
           .where({ userId: user.id })
@@ -82,15 +95,17 @@ router.get("/renew", acl("login:renew"), async (req, res) => {
   const userId = req.user.id;
 
   const user = await db<UserRecord>("app.users")
-    .select("id", "login", "password", "role")
+    .select("id", "login", "name", "email", "role")
     .where({ id: userId })
     .first();
 
   if (!user) return res.sendStatus(404);
 
-  const tokenData = {
+  const tokenData: UserToken = {
     id: user.id,
     login: user.login,
+    name: displayClaim(user.name),
+    email: displayClaim(user.email),
     roles: ["user", user.role],
     managedProfiles: await db<UserProfileRecord>("app.user_profiles")
       .where({ userId: user.id })

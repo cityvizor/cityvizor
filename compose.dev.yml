@@ -9,8 +9,11 @@ services:
     volumes:
       - ./client:/user/src/app
       - /user/src/app/node_modules
+      - ./client-react:/user/src/client-react
+      - /user/src/client-react/node_modules
     environment:
       NODE_ENV: localnginx
+      API_PROXY_TARGET: http://server.cityvizor:3000
 
   server.cityvizor:
     build:

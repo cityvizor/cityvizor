@@ -12,6 +12,13 @@ Vue.js 2 aplikace; jedná se o stránku na https://cityvizor.cz/landing (https:/
 Aplikace také umožňuje customizování textu na stránkách pomocí konfiguračních souborů. Tato funkcionalita se hodí v případě, že si nějaká obec sama hostuje Cityvizor a chce mít možnost úpravy textů, bez úprav samotných zdrojových kódů. Na toto je potřeba vytvořit konfigurační soubor (vzor v `./landing-page/cfg/content.json`) a následně tento soubor bind-mountnout do `/app/cfg` složky v kontejneru.
 
 ## Klient
+Angular (`client/`) a souběžná React administrace (`client-react/`, `/react/`)
+mají oddělené závislosti, ale jeden produkční kontejner `cityvizor-client`.
+Sestavuje se z kořene: `docker build -f client/Dockerfile --target prod .`.
+Jeden nginx servíruje oba buildy; původní Angular URL zůstávají. Lokální dev
+varianta spouští Angular i Vite ve stejném klientském kontejneru. Přesné postupy
+jsou v `client-react/README.md`. Ověřeno 25. 11. 2026.
+
 Angular aplikace; jedná se o samotnou vizualizaci profilu obce (např. https://cityvizor.cz/praha1/prehled). Dále administrace profilů (https://cityvizor.cz/login), kde je možno spravovat jednotlivé profily a nahrávat do nich data.
 
 Tyto dva frontendy spolu žijí na jedné adrese, ale nevědí o sobě. Toto je zařízené přes nginx a reverzní proxy (./nginx/production/nginx.conf), kde landing page obslujuje požadavky na `/landing` a klient obsluhuje ostatní požadavky. Landing page vznikla jako výsledek spolupráce s Česko.Digital. 

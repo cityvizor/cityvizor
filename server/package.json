@@ -120,5 +120,10 @@
     }
   },
   "author": "Martin Kopecek <martin.kopecek@smallhill.cz>",
-  "license": "GPL-3.0"
+  "license": "GPL-3.0",
+  "overrides": {
+    "extract-zip": {
+      "yauzl": "3.4.0"
+    }
+  }
 }

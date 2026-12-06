@@ -27,7 +27,7 @@ jobs:
     steps:
     - uses: actions/checkout@v1
     - name: Build the Docker image
-      run: docker build ./client --tag cityvizor-client:$(date +%s)
+      run: docker build -f client/Dockerfile --target prod . --tag cityvizor-client:$(date +%s)
   
   build-landing-page:
 
