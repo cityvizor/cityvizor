@@ -1,11 +1,27 @@
 import { Injectable, inject } from "@angular/core";
-import { HttpClient, HttpResponse } from "@angular/common/http";
+import {
+  HttpClient,
+  HttpErrorResponse,
+  HttpResponse,
+} from "@angular/common/http";
 
 import { environment } from "environments/environment";
 import { Profile, BudgetYear, User } from "app/schema";
 import { Import } from "app/schema/import";
 import { PboCategory } from "app/schema/pbo-category";
 import { Section } from "app/schema/section";
+
+export const LAST_ADMIN_MESSAGE =
+  "Musí zůstat alespoň jeden globální administrátor s přihlašovacími údaji.";
+
+export function isLastAdminConflict(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status === 409 &&
+    error.error ===
+      "At least one administrator with login credentials must remain."
+  );
+}
 
 @Injectable({
   providedIn: "root",
@@ -174,14 +190,9 @@ export class AdminService {
       .get<any>(this.root + response.headers.get("location"))
       .toPromise();
   }
-  saveUser(userId: User["id"], userData: Partial<User>) {
+  saveUser(userId: User["id"], userData: Partial<User> & { password?: string }) {
     return this.http
-      .patch<any>(this.root + "/users/" + userId, userData)
-      .toPromise();
-  }
-  saveUserProfiles(userId: User["id"], managedProfiles: Profile["id"][]) {
-    return this.http
-      .put<any>(this.root + "/users/" + userId + "/profiles", managedProfiles)
+      .patch(this.root + "/users/" + userId, userData, { responseType: "text" })
       .toPromise();
   }
   deleteUser(userId: User["id"]) {

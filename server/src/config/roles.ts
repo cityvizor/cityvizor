@@ -4,13 +4,6 @@ function isManagedProfile(req): boolean {
   return userManagesProfile(user, profileId);
 }
 
-function isLoggedUser(req) {
-  const user = req.user;
-  const userId = Number(req.params.user);
-
-  return userId && user.id === userId;
-}
-
 export function userManagesProfile(user, profileId: number): boolean {
   // we need logged user
   if (!user) return false;
@@ -32,9 +25,6 @@ export const aclRoles = {
 
   user: {
     can: {
-      "users:list": true,
-      "users:read": req => isLoggedUser(req),
-      "users:write": req => isLoggedUser(req),
       "login:renew": true,
     },
   },
@@ -52,9 +42,7 @@ export const aclRoles = {
       "profile-managers:list": true,
       "profile-accounting:list": true,
       "profile-accounting:write": true,
-      "users:list": true,
-      "users:read": true,
-      "users:write": true,
+      "users:manage": true,
       "options:read": true,
       "options:write": true,
     },

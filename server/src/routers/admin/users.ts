@@ -1,17 +1,28 @@
-import express from "express";
+import express, { ErrorRequestHandler } from "express";
 
 import bcrypt from "bcryptjs";
+import { Knex } from "knex";
 
 import { db } from "../../db";
-import { UserRecord, UserProfileRecord, ProfileRecord } from "../../schema";
+import { UserRecord, UserProfileRecord } from "../../schema";
 
 import acl from "express-dynacl";
 
 const router = express.Router();
+const lastAdminError =
+  "At least one administrator with login credentials must remain.";
 
 export const AdminUsersRouter = router;
 
-router.get("/", acl("users:list"), async (req, res, next) => {
+router.use(acl("users:manage"));
+
+router.param("user", (req, res, next, value) =>
+  /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647
+    ? next()
+    : res.sendStatus(400)
+);
+
+router.get("/", async (req, res, next) => {
   try {
     const users: UserRecord[] = await db<UserRecord>("app.users").select(
       "id",
@@ -21,8 +32,6 @@ router.get("/", acl("users:list"), async (req, res, next) => {
       "email",
       "lastLogin"
     );
-    // Původní users:list má i běžný uživatel; nové údaje přidáváme pouze adminovi.
-    if (!req.user?.roles?.includes("admin")) return res.json(users);
     const profileAdmins = users.filter(user => user.role === "profile-admin");
     const assignments = profileAdmins.length
       ? await db<UserProfileRecord & { id: number; name: string }>(
@@ -54,7 +63,7 @@ router.get("/", acl("users:list"), async (req, res, next) => {
   }
 });
 
-router.get("/check-login/:login", acl("users:list"), async (req, res) => {
+router.get("/check-login/:login", async (req, res) => {
   if (!req.params.login) return res.sendStatus(400);
   const login = await db<UserRecord>("app.users")
     .where({ login: req.params.login })
@@ -63,7 +72,7 @@ router.get("/check-login/:login", acl("users:list"), async (req, res) => {
   return res.json(!!login);
 });
 
-router.get("/:user", acl("users:read"), async (req, res) => {
+router.get("/:user", async (req, res) => {
   const user: Partial<UserRecord> | undefined = await db<UserRecord>(
     "app.users"
   )
@@ -90,52 +99,152 @@ router.get("/:user", acl("users:read"), async (req, res) => {
   });
 });
 
-router.post("/", acl("users:write"), async (req, res) => {
-  const userData: Partial<UserRecord> = req.body;
+function validProfileIds(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every(id => Number.isInteger(id) && id > 0 && id <= 2147483647) &&
+    value.length === new Set(value).size
+  );
+}
 
-  if (userData.password)
-    userData.password = await bcrypt.hash(userData.password, 10);
+function validUserFields(body: unknown, create: boolean) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const fields = body as Record<string, unknown>;
+  const keys = Object.keys(fields);
+  if (
+    !keys.length ||
+    keys.some(
+      key =>
+        ![
+          "login",
+          "name",
+          "email",
+          "role",
+          "password",
+          "managedProfiles",
+        ].includes(key)
+    )
+  )
+    return false;
 
-  const id = await db("app.users")
-    .insert(userData, ["id"])
-    .then(result => result[0].id);
+  const { login, name, email, role, password, managedProfiles } = fields;
+  return (
+    ((login === undefined && !create) ||
+      (typeof login === "string" && !!login.trim())) &&
+    (name == null || typeof name === "string") &&
+    (email == null || typeof email === "string") &&
+    (role == null || role === "admin" || role === "profile-admin") &&
+    (password === undefined ||
+      (typeof password === "string" &&
+        password.length > 0 &&
+        Buffer.byteLength(password) <= 72)) &&
+    (managedProfiles === undefined || validProfileIds(managedProfiles))
+  );
+}
+
+async function replaceProfiles(
+  trx: Knex.Transaction,
+  userId: number,
+  profileIds: number[]
+) {
+  await trx("app.user_profiles").where({ userId }).delete();
+  if (profileIds.length) {
+    await trx("app.user_profiles").insert(
+      profileIds.map(profileId => ({ userId, profileId }))
+    );
+  }
+}
+
+async function mayRemoveAdmin(trx: Knex.Transaction, id: number) {
+  const admins = await trx<UserRecord>("app.users")
+    .select("id", "login", "password")
+    .where({ role: "admin" })
+    .orderBy("id")
+    .forUpdate();
+  const target = admins.find(admin => admin.id === id);
+  if (!target) return true;
+  return admins.some(
+    admin =>
+      admin.id !== id &&
+      (!target.login || !target.password || (admin.login && admin.password))
+  );
+}
+
+router.post("/", async (req, res) => {
+  if (!validUserFields(req.body, true)) return res.sendStatus(400);
+  const { login, name, email, role, password, managedProfiles } = req.body;
+  const hash =
+    password === undefined ? undefined : await bcrypt.hash(password, 10);
+
+  const id = await db.transaction(async trx => {
+    const [user] = await trx("app.users").insert(
+      { login, name, email, role, password: hash },
+      ["id"]
+    );
+    if (managedProfiles?.length)
+      await replaceProfiles(trx, user.id, managedProfiles);
+    return user.id;
+  });
 
   res.location("/users/" + id);
-  res.sendStatus(201);
+  return res.sendStatus(201);
 });
 
-router.patch("/:user", acl("users:write"), async (req, res) => {
-  const userData = req.body;
+router.patch("/:user", async (req, res) => {
+  if (!validUserFields(req.body, false)) return res.sendStatus(400);
+  const id = Number(req.params.user);
+  const { login, name, email, role, password, managedProfiles } = req.body;
+  const hash =
+    password === undefined ? undefined : await bcrypt.hash(password, 10);
 
-  if (userData.password)
-    userData.password = await bcrypt.hash(userData.password, 10);
+  const status = await db.transaction(async trx => {
+    if (
+      role !== undefined &&
+      role !== "admin" &&
+      !(await mayRemoveAdmin(trx, id))
+    )
+      return 409;
 
-  if (userData.managedProfiles != null) {
-    const managedProfiles = userData.managedProfiles.map(profile => ({
-      userId: req.params.user,
-      profileId: profile,
-    }));
-    delete userData.managedProfiles;
+    const account = trx<UserRecord>("app.users").where({ id });
+    if (!(await account.clone().select("id").forUpdate().first())) return 404;
 
-    await db("app.user_profiles").where({ userId: req.params.user }).delete();
-
-    if (managedProfiles.length > 0) {
-      await db("app.user_profiles").insert(managedProfiles);
+    if ([login, name, email, role, hash].some(value => value !== undefined)) {
+      await account.update({
+        login,
+        name,
+        email,
+        role,
+        password: hash,
+        ...(hash === undefined
+          ? {}
+          : {
+              accessVersion: trx.raw("access_version + 1"),
+              loginAttempts: 0,
+              loginAttemptWindow: null,
+            }),
+      });
     }
-  }
+    if (managedProfiles !== undefined)
+      await replaceProfiles(trx, id, managedProfiles);
+    return 204;
+  });
 
-  await db("app.users").where({ id: req.params.user }).update(userData);
-
-  res.sendStatus(204);
+  if (status === 409) return res.status(409).send(lastAdminError);
+  return res.sendStatus(status);
 });
 
-router.delete("/:user", acl("users:write"), async (req, res) => {
-  await db("app.users").where({ id: req.params.user }).delete();
-
-  res.sendStatus(204);
+router.delete("/:user", async (req, res) => {
+  const id = Number(req.params.user);
+  const status = await db.transaction(async trx => {
+    if (!(await mayRemoveAdmin(trx, id))) return 409;
+    await trx("app.users").where({ id }).delete();
+    return 204;
+  });
+  if (status === 409) return res.status(409).send(lastAdminError);
+  return res.sendStatus(status);
 });
 
-router.get("/:user/profiles", acl("users:read"), async (req, res) => {
+router.get("/:user/profiles", async (req, res) => {
   const profiles = await db<UserProfileRecord>("app.user_profiles")
     .select("profileId")
     .where("userId", req.params.user)
@@ -143,23 +252,26 @@ router.get("/:user/profiles", acl("users:read"), async (req, res) => {
   res.json(profiles);
 });
 
-router.put("/:user/profiles", acl("users:write"), async (req, res) => {
-  const data: {
-    profileId: ProfileRecord["id"];
-    userId: UserRecord["id"];
-  }[] = req.body.map(profileId => ({
-    profileId,
-    userId: req.params.user,
-  }));
-
-  await db<UserProfileRecord>("app.user_profiles")
-    .select("profileId")
-    .where("userId", req.params.user)
-    .delete();
-
-  if (data != null && data.length > 0) {
-    await db<UserProfileRecord>("app.user_profiles").insert(data);
-  }
-
-  res.sendStatus(204);
+router.put("/:user/profiles", async (req, res) => {
+  if (!validProfileIds(req.body)) return res.sendStatus(400);
+  const id = Number(req.params.user);
+  const status = await db.transaction(async trx => {
+    const user = await trx("app.users")
+      .where({ id })
+      .select("id")
+      .forUpdate()
+      .first();
+    if (!user) return 404;
+    await replaceProfiles(trx, id, req.body);
+    return 204;
+  });
+  return res.sendStatus(status);
 });
+
+const handleWriteError: ErrorRequestHandler = (error, req, res, next) => {
+  if (error.code === "23503") return res.status(400).send("Unknown profile.");
+  if (error.code === "23505")
+    return res.status(409).send("Login already exists.");
+  return next(error);
+};
+router.use(handleWriteError);

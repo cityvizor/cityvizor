@@ -11,6 +11,9 @@ export interface UserRecord {
   name: string;
 
   lastLogin: string;
+  accessVersion: number;
+  loginAttempts: number;
+  loginAttemptWindow: string | null;
 }
 
 export interface UserProfileRecord {

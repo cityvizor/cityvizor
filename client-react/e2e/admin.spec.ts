@@ -469,64 +469,93 @@ test("PBO používá vlastní importní endpointy a podporované režimy", async
   expect(imports[1].body).toContain('name="aaNames"');
 });
 
-test("částečné uložení účtu zachová návrh a Zahodit obnoví skutečná přiřazení", async ({
-  page,
-  state,
-}) => {
-  let assigned: unknown;
-  await page.route("**/api/admin/users/11/profiles", async (route) => {
-    if (route.request().method() !== "PUT") return route.fallback();
-    assigned = route.request().postDataJSON();
-    state.assignments = [3]; // Neúspěšný netransakční PUT mohl část změn zapsat.
-    await route.fulfill({ status: 500 });
+for (const status of [200, 503]) {
+  test(`změna vlastní role při souběhu obnovy JWT a odpovědi ${status}`, async ({
+    page,
+    state,
+  }) => {
+    state.account.role = "admin";
+    const id = state.account.id;
+    const admin = token("admin", [], id);
+    const replacement = admin.replace(/\.fixture$/, ".other-tab");
+    const manager = token("profile-admin", [1], id);
+    const old = Promise.withResolvers<void>();
+    const afterSave = Promise.withResolvers<void>();
+    const renewals: string[] = [];
+    await page.clock.install();
+    await page.addInitScript(
+      (value) => localStorage.setItem("id_token", value),
+      admin,
+    );
+    await page.route("**/api/account/login/renew", async (route) => {
+      renewals.push(route.request().headers().authorization);
+      if (renewals.length === 1) {
+        await old.promise;
+        await route.fulfill({ body: admin }).catch(() => undefined);
+      } else if (renewals.length === 2) {
+        await afterSave.promise;
+        await route.fulfill({ body: manager });
+      } else {
+        await route.fulfill({ status, body: manager });
+      }
+    });
+    const other = await page.context().newPage();
+    try {
+      await page.goto("/react/admin/spravci/11");
+      const role = page.getByRole("combobox", { name: "Role" });
+      await expect(role).toHaveValue("admin");
+      await page.clock.fastForward(30 * 60 * 1000);
+      await expect.poll(() => renewals.length).toBe(1);
+      await role.selectOption("profile-admin");
+      await page.getByRole("button", { name: "Uložit účet" }).click();
+      await expect.poll(() => renewals.length).toBe(2);
+      await expect(page.getByText("Všechny změny uložené")).toBeVisible();
+      expect(
+        state.calls.filter(({ method }) => ["PATCH", "PUT"].includes(method)),
+      ).toEqual([
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.objectContaining({
+            role: "profile-admin",
+            managedProfiles: [1],
+          }),
+        }),
+      ]);
+
+      const otherUrl = new URL("/session-test", page.url()).href;
+      await other.route(otherUrl, (route) => route.fulfill({ body: "test" }));
+      await other.goto(otherUrl);
+      await other.evaluate(
+        (value) => localStorage.setItem("id_token", value),
+        replacement,
+      );
+      afterSave.resolve();
+      old.resolve();
+      await expect
+        .poll(() => renewals)
+        .toEqual([
+          "Bearer " + admin,
+          "Bearer " + admin,
+          "Bearer " + replacement,
+        ]);
+      if (status === 503) await expect(page).toHaveURL(/\/react\/login$/);
+      else {
+        await expect(
+          page.getByText(
+            "Správa účtů je dostupná pouze globálnímu administrátorovi.",
+          ),
+        ).toBeVisible();
+      }
+      expect(await page.evaluate(() => localStorage.getItem("id_token"))).toBe(
+        status === 200 ? manager : null,
+      );
+    } finally {
+      old.resolve();
+      afterSave.resolve();
+      await other.close();
+    }
   });
-  await page.goto("/react/admin/spravci");
-  await page
-    .getByRole("radio", { name: "Správce profilů", exact: true })
-    .check();
-  await expect(
-    page.getByRole("columnheader", { name: "Spravované profily" }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("row")
-      .filter({
-        has: page.getByRole("link", { name: state.account.name, exact: true }),
-      })
-      .getByRole("link", { name: "Testovací město", exact: true }),
-  ).toBeVisible();
-  await page.goto("/react/admin/spravci/11");
-  await page.getByLabel("Jméno", { exact: true }).fill("Potvrzené jméno");
-  await page.getByRole("button", { name: "Vybrat profily" }).click();
-  await page.getByRole("checkbox", { name: "Školka", exact: true }).check();
-  await page.getByRole("button", { name: "Hotovo – zpět do návrhu" }).click();
-  expect(
-    state.calls.filter((c) => ["PATCH", "PUT"].includes(c.method)),
-  ).toHaveLength(0);
-  await page.getByRole("button", { name: "Uložit účet" }).click();
-  await expect(
-    page.getByText("Znovu načtený stav:", { exact: false }),
-  ).toBeVisible();
-  await expect(page.getByText("Spravované profily: 2")).toBeVisible();
-  expect(assigned).toEqual([1, 2]);
-  expect(
-    state.calls.find((c) => c.method === "PATCH")?.body,
-  ).not.toHaveProperty("managedProfiles");
-  await page.getByRole("button", { name: "Zahodit", exact: true }).click();
-  await expect(page.getByLabel("Jméno", { exact: true })).toHaveValue(
-    "Potvrzené jméno",
-  );
-  await expect(
-    page.getByRole("button", { name: "Uložit účet" }),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "Vybrat profily" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Prázdný", exact: true }),
-  ).toBeChecked();
-  await expect(
-    page.getByRole("checkbox", { name: "Testovací město", exact: true }),
-  ).not.toBeChecked();
-});
+}
 
 test("změna hesla odešle pouze shodná pole", async ({ page, state }) => {
   await page.goto("/react/admin/spravci/11");
@@ -546,6 +575,29 @@ test("změna hesla odešle pouze shodná pole", async ({ page, state }) => {
   expect(state.calls.find((c) => c.method === "PATCH")?.body).toEqual({
     password: "fixture-two",
   });
+});
+
+test("smazání vlastního účtu přejde na přihlášení", async ({ page, state }) => {
+  state.account.role = "admin";
+  await page.addInitScript(
+    (value) => localStorage.setItem("id_token", value),
+    token("admin", [], state.account.id),
+  );
+  await page.goto("/react/admin/spravci/11");
+  await page.getByRole("button", { name: "Smazat účet" }).click();
+  const listRequests = () =>
+    state.calls.filter((call) => call.path === "/api/admin/users").length;
+  const before = listRequests();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Smazat" })
+    .click();
+  await expect(page).toHaveURL(/\/react\/login$/);
+  await expect(page.getByLabel("Login", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => localStorage.getItem("id_token")),
+  ).toBeNull();
+  expect(listRequests()).toBe(before);
 });
 
 test("Přehled správce ukazuje skutečný souhrn bez dědění oprávnění", async ({

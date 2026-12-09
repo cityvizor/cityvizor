@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from "@angular/core";
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { Subject } from "rxjs";
 
 import { JwtHelperService } from "@auth0/angular-jwt";
@@ -38,6 +38,7 @@ export class AuthService {
 
   // current token
   token: String | null = null;
+  private renewal: { token: string; promise: Promise<void> } | undefined;
 
   // current user (use blank user as default)
   private readonly userState = signal<UserToken>({
@@ -102,22 +103,32 @@ export class AuthService {
   /**
    * Tokens have limited time validity to avoid misuses, however, we do not want user to be "logged out" while working with the application. Therefore we have to renew this token from time to time.
    */
-  renewToken(): void {
-    // if we dont have token, there is nothing to renew
-    if (!this.token) return;
+  renewToken(): Promise<void> {
+    const currentToken = this.getToken();
+    if (!currentToken) return Promise.resolve();
+    if (this.renewal?.token === currentToken) return this.renewal.promise;
 
-    // get the new token. as an authorization, we use current token
-    this.http
-      .get(this.root + "/login/renew", { responseType: "text" })
+    const promise = this.http
+      .get(this.root + "/login/renew", {
+        responseType: "text",
+        timeout: 5000,
+      })
       .toPromise()
-
       .then(token => {
-        //save the token to storage
+        if (!token || this.getToken() !== currentToken) return;
         this.saveToken(token);
-
-        // update state to match token from storage
         this.refreshState();
+      })
+      .catch((error: HttpErrorResponse) => {
+        if (error.status === 401 && this.getToken() === currentToken)
+          this.logout();
+      })
+      .finally(() => {
+        if (this.renewal?.promise === promise) this.renewal = undefined;
       });
+
+    this.renewal = { token: currentToken, promise };
+    return promise;
   }
 
   /*
@@ -146,14 +157,13 @@ export class AuthService {
       console.log("Invalid token. Please refresh the page.");
     }
 
-    // announce logout to subscribers if applicable
-    if (this.logged) this.onLogout.next();
-
     // token invalid or missing, so set empty token and user
+    const wasLogged = this.logged;
     this.token = null;
     this.logged = false;
     this.setUser(null);
     this.deleteToken();
+    if (wasLogged) this.onLogout.next();
   }
 
   /*

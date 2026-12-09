@@ -1,118 +1,110 @@
-import express from "express";
-
-import schema from "express-jsonschema";
-
+import express, { Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-
-const router = express.Router();
-
-export const AccountLoginRouter = router;
-
 import acl from "express-dynacl";
+import { randomBytes } from "crypto";
+import { performance } from "perf_hooks";
 
 import config from "../../config";
 import { db } from "../../db";
-import { UserRecord, UserProfileRecord } from "../../schema";
-import { DateTime } from "luxon";
+import { loadUser } from "../../middleware/request-user";
+import { UserRecord } from "../../schema";
 import { UserToken } from "../../schema/user";
 
-const maxDisplayClaimBytes = 512;
+const router = express.Router();
+export const AccountLoginRouter = router;
 
-function displayClaim(value: string | null | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed &&
-    trimmed.length <= maxDisplayClaimBytes &&
-    Buffer.byteLength(JSON.stringify(trimmed)) <= maxDisplayClaimBytes
-    ? trimmed
-    : undefined;
-}
+const loginError = "Invalid login or password.";
+const maxAttempts = 10;
+// Match the bcrypt cost used when setting an account password.
+const fallbackHash = bcrypt.hashSync(randomBytes(32).toString("hex"), 10);
+const activeWindow =
+  "login_attempt_window > CURRENT_TIMESTAMP - interval '10 minutes'";
 
-async function createToken(tokenData: object, validity): Promise<string> {
-  // set validity
-  const tokenOptions = {
-    expiresIn: validity,
-  };
+// Limit login work per API process independently of the submitted account.
+const loginBurst = 6;
+const loginsPerSecond = 4;
+const maxConcurrentLogins = 2;
+let loginBudget = loginBurst;
+let lastRefill = performance.now();
+let activeLogins = 0;
 
-  return new Promise((resolve, reject) =>
-    jwt.sign(tokenData, config.jwt.secret, tokenOptions, (err, token) =>
-      err ? reject(err) : token ? resolve(token) : reject()
-    )
+function reserveLogin(): boolean {
+  const now = performance.now();
+  loginBudget = Math.min(
+    loginBurst,
+    loginBudget + ((now - lastRefill) / 1000) * loginsPerSecond
   );
+  lastRefill = now;
+  if (loginBudget < 1 || activeLogins >= maxConcurrentLogins) return false;
+  loginBudget -= 1;
+  activeLogins += 1;
+  return true;
 }
 
-const loginSchema = {
-  type: "object",
-  properties: {
-    username: { type: "string", required: true },
-    password: { type: "string", required: true },
-  },
-};
+function createToken(user: UserToken): string {
+  return jwt.sign(user, config.jwt.secret, { expiresIn: "1 day" });
+}
 
-router.post(
-  "/",
-  acl("login:login"),
-  schema.validate({ body: loginSchema }),
-  async (req, res) => {
-    const user = await db<UserRecord>("app.users")
-      .select("id", "login", "name", "email", "password", "role")
-      .where("login", "like", req.body.username)
-      .first();
+router.post("/", acl("login:login"), async (req, res) => {
+  const { username, password } = req.body ?? {};
+  if (typeof username !== "string" || typeof password !== "string")
+    return res.sendStatus(400);
 
-    if (!user) return res.status(401).send("User not found");
+  if (!reserveLogin()) return res.set("Retry-After", "1").sendStatus(429);
+  try {
+    return await signIn(username, password, res);
+  } finally {
+    activeLogins -= 1;
+  }
+});
 
-    const same: boolean = await bcrypt.compare(
-      req.body.password,
-      user.password
+async function signIn(username: string, password: string, res: Response) {
+  // Reserve the attempt before comparing passwords, across all API replicas.
+  const [user] = await db<UserRecord>("app.users")
+    .where({ login: username })
+    .whereNotNull("password")
+    .where(query =>
+      query
+        .whereNull("loginAttemptWindow")
+        .orWhere(
+          "loginAttemptWindow",
+          "<=",
+          db.raw("CURRENT_TIMESTAMP - interval '10 minutes'")
+        )
+        .orWhere("loginAttempts", "<", maxAttempts)
+    )
+    .update(
+      {
+        loginAttempts: db.raw(
+          `CASE WHEN ${activeWindow} THEN login_attempts + 1 ELSE 1 END`
+        ),
+        loginAttemptWindow: db.raw(
+          `CASE WHEN ${activeWindow} THEN login_attempt_window ELSE CURRENT_TIMESTAMP END`
+        ),
+      },
+      ["id", "password", "accessVersion"]
     );
 
-    if (same) {
-      const tokenData: UserToken = {
-        id: user.id,
-        login: user.login,
-        name: displayClaim(user.name),
-        email: displayClaim(user.email),
-        roles: ["user", user.role],
-        managedProfiles: await db<UserProfileRecord>("app.user_profiles")
-          .where({ userId: user.id })
-          .then(rows => rows.map(row => row.profileId)),
-      };
+  const passwordMatches = await bcrypt.compare(
+    password,
+    user?.password || fallbackHash
+  );
+  if (!user?.password || !passwordMatches)
+    return res.status(401).send(loginError);
 
-      const token = await createToken(tokenData, "1 day");
+  const updated = await db<UserRecord>("app.users")
+    .where({ id: user.id, accessVersion: user.accessVersion })
+    .update({
+      lastLogin: db.fn.now(),
+      loginAttempts: 0,
+      loginAttemptWindow: null,
+    });
+  const identity = updated && (await loadUser(user.id, user.accessVersion));
+  if (!identity) return res.status(401).send(loginError);
+  return res.send(createToken(identity));
+}
 
-      await db<UserRecord>("app.users")
-        .where({ id: user.id })
-        .update({ lastLogin: DateTime.local().toISO() });
-
-      return res.send(token);
-    } else {
-      return res.status(401).send('Wrong password for user "' + user.id + '".');
-    }
-  }
-);
-
-router.get("/renew", acl("login:renew"), async (req, res) => {
-  const userId = req.user.id;
-
-  const user = await db<UserRecord>("app.users")
-    .select("id", "login", "name", "email", "role")
-    .where({ id: userId })
-    .first();
-
-  if (!user) return res.sendStatus(404);
-
-  const tokenData: UserToken = {
-    id: user.id,
-    login: user.login,
-    name: displayClaim(user.name),
-    email: displayClaim(user.email),
-    roles: ["user", user.role],
-    managedProfiles: await db<UserProfileRecord>("app.user_profiles")
-      .where({ userId: user.id })
-      .then(rows => rows.map(row => row.profileId)),
-  };
-
-  const token = await createToken(tokenData, "1 day");
-
-  return res.send(token);
+router.get("/renew", acl("login:renew"), (req, res) => {
+  res.send(createToken(req.user));
 });

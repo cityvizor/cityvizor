@@ -26,6 +26,7 @@
           />&nbsp;<label for="input_role_profile_admin"
             >Správce profilů
             <button
+              type="button"
               (click)="openModal(addManagedProfileModal)"
               [disabled]="!radioProfileAdmin.checked"
               class="btn btn-primary btn-sm"
@@ -61,6 +62,9 @@
             class="form-control"
           />
         </div>
+        @if (saveError()) {
+          <p class="alert alert-danger" role="alert">{{ saveError() }}</p>
+        }
         <button type="submit" class="btn btn-primary">
           {{ "common.save" | translate }}
         </button>

@@ -23,7 +23,9 @@ async function openUpload(page: Page, fail = false) {
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.startsWith("/api/import/")) {
+    if (path === "/api/account/login/renew") {
+      await route.fulfill({ body: token });
+    } else if (path.startsWith("/api/import/")) {
       requests.push({
         path,
         method: request.method(),
