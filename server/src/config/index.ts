@@ -62,7 +62,7 @@ export default {
   },
 
   jwt: {
-    requestProperty: "user",
+    requestProperty: "verifiedToken",
     algorithms: ["HS256"],
     secret: environment.keys.jwt.secret,
     expiration: "1d",

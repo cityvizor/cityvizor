@@ -139,7 +139,13 @@ export const test = base.extend<{ state: State }>({
             : route.fulfill({ status: 204 });
         }
         if (path === "/api/admin/users/11") {
-          if (method === "PATCH") Object.assign(state.account, body);
+          if (method === "PATCH") {
+            const { managedProfiles, ...account } = body as {
+              managedProfiles?: number[];
+            };
+            if (managedProfiles) state.assignments = managedProfiles;
+            Object.assign(state.account, account);
+          }
           return method === "GET"
             ? reply({
                 ...state.account,

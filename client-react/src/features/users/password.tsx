@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { User } from "@/api/types";
 import { request, json } from "@/api/http";
+import { logout, useIdentity } from "@/auth/auth-store";
 import { Button, Field, Modal, ErrorMessage } from "@/components/ui/primitives";
 import { toast } from "sonner";
 export function Password({
@@ -10,6 +11,7 @@ export function Password({
   user: User;
   onClose: () => void;
 }) {
+  const identity = useIdentity();
   const [password, setPassword] = useState(""),
     [confirm, setConfirm] = useState(""),
     [busy, setBusy] = useState(false),
@@ -39,6 +41,7 @@ export function Password({
             setPassword("");
             setConfirm("");
             onClose();
+            if (identity?.id === user.id) logout();
           } catch (e) {
             setError(e);
           } finally {

@@ -28,10 +28,11 @@ export class ACLService {
     this.routes = this.configService.config.acl.routes || [];
   }
 
-  canActivate(
+  async canActivate(
     route: ActivatedRouteSnapshot,
     state: RouterStateSnapshot,
-  ): boolean {
+  ): Promise<boolean> {
+    if (this.authService.logged) await this.authService.renewToken();
     let result = this.checkRoute(state.url);
 
     if (!result && this.authService.logged)

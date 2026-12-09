@@ -5,6 +5,7 @@ import { keys } from "@/api/query-keys";
 import { request, json } from "@/api/http";
 import { queryClient } from "@/app/providers";
 import { Confirm } from "@/components/ui/primitives";
+import { logout, useIdentity } from "@/auth/auth-store";
 export function DeleteUser({
   user: account,
   onClose,
@@ -13,13 +14,19 @@ export function DeleteUser({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const identity = useIdentity();
   return (
     <Confirm
       title={"Smazat účet " + account.login + "?"}
-      description="Smazání účtu zachová data profilů. Neodvolá automaticky všechny již vydané JWT. Operaci nelze vrátit."
+      description="Smazání účtu ukončí jeho přístup do administrace a zachová data profilů. Operaci nelze vrátit."
       onClose={onClose}
       onConfirm={async () => {
         await request("/api/admin/users/" + account.id, json("DELETE"), "text");
+        if (identity?.id === account.id) {
+          logout();
+          await navigate({ to: "/login", replace: true, ignoreBlocker: true });
+          return;
+        }
         const list = await users();
         queryClient.setQueryData(keys.users, list);
         if (list.some((x) => x.id === account.id))

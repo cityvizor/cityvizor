@@ -44,7 +44,9 @@ async function mockApi(
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === "/api/public/features") {
+    if (path === "/api/account/login/renew") {
+      await route.fulfill({ body: token });
+    } else if (path === "/api/public/features") {
       await route.fulfill({
         json: { "exclude-internal-transfers": featureEnabled },
       });

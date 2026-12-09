@@ -14,6 +14,7 @@ import { Routers } from "./routers";
 
 /* MIDDLEWARE */
 import { ErrorHandler } from "./middleware/error-handler";
+import { loadRequestUser } from "./middleware/request-user";
 import bodyParser from "body-parser";
 
 import * as acl from "express-dynacl";
@@ -65,6 +66,7 @@ import { Params } from "express-jwt";
   app.use(jwt(config.jwt as Params), (err, req, res, next) =>
     err.code === "invalid_token" ? next() : next(err)
   );
+  app.use(loadRequestUser);
 
   /* ACCESS CONTROL */
   const aclOptions = {

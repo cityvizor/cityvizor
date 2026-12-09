@@ -39,7 +39,9 @@ export class LoginComponent {
     const router = this.router;
 
     if (authService.logged) {
-      router.navigate(["/admin/profily"]);
+      void authService.renewToken().then(() => {
+        if (authService.logged) void router.navigate(["/admin/profily"]);
+      });
     }
   }
 
@@ -73,6 +75,11 @@ export class LoginComponent {
         if (err.status === 401) {
           this.wrongPassword = true;
           this.changeDetectorRef.markForCheck();
+        } else if (err.status === 429) {
+          this.toastService.toast(
+            "Přihlášení je dočasně vytížené. Zkuste to za chvíli.",
+            "error",
+          );
         } else {
           this.toastService.toast(
             "Neznámá chyba při přihlášení, prosím kontaktujte správce.",

@@ -103,7 +103,13 @@
                 <li role="menuitem">
                   <a
                     class="dropdown-item"
-                    (click)="currentUser = user; openModal(deleteUserModal)"
+                    (click)="
+                      currentUser = user;
+                      openModal(deleteUserModal, {
+                        ignoreBackdropClick: true,
+                        keyboard: false,
+                      })
+                    "
                     ><span class="text-danger">{{
                       "common.delete" | translate
                     }}</span></a
@@ -132,7 +138,8 @@
     <button
       type="button"
       class="btn-close"
-      (click)="modalRef?.hide()"
+      (click)="closeModal(false)"
+      [disabled]="deleting()"
       aria-label="Close"
     ></button>
   </div>
@@ -141,14 +148,24 @@
       Opravdu chcete smazat uživatele
       {{ currentUser.name || currentUser.login }}?
     </p>
+    @if (deleteError()) {
+      <p class="alert alert-danger" role="alert">{{ deleteError() }}</p>
+    }
   </div>
   <div class="modal-footer">
-    <button class="btn btn-secondary" (click)="closeModal(false)">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      (click)="closeModal(false)"
+      [disabled]="deleting()"
+    >
       Zrušit
     </button>
     <button
+      type="button"
       class="btn btn-danger"
-      (click)="deleteUser(currentUser.id); closeModal(false)"
+      (click)="deleteUser(currentUser.id)"
+      [disabled]="deleting()"
     >
       {{ "common.delete" | translate }}
     </button>

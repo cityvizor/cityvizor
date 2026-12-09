@@ -6,8 +6,10 @@ import {
   ChangeDetectionStrategy,
   signal,
 } from "@angular/core";
-import { AdminService } from "app/services/admin.service";
-import { BsModalRef, BsModalService } from "ngx-bootstrap/modal";
+import { AdminService, LAST_ADMIN_MESSAGE } from "app/services/admin.service";
+import { AuthService } from "app/services/auth.service";
+import { HttpErrorResponse } from "@angular/common/http";
+import { BsModalRef, BsModalService, ModalOptions } from "ngx-bootstrap/modal";
 import { User } from "app/schema";
 import { filterFn_equalsString, injectTable } from "@tanstack/angular-table";
 import {
@@ -46,6 +48,7 @@ import { TranslatePipe } from "@ngx-translate/core";
 })
 export class AdminUserListComponent implements OnInit {
   private adminService = inject(AdminService);
+  private authService = inject(AuthService);
   private modalService = inject(BsModalService);
 
   readonly users = signal<User[]>([]);
@@ -68,6 +71,8 @@ export class AdminUserListComponent implements OnInit {
   currentUser: User;
 
   loading: boolean = false;
+  readonly deleting = signal(false);
+  readonly deleteError = signal<string | null>(null);
 
   modalRef: BsModalRef;
 
@@ -97,13 +102,32 @@ export class AdminUserListComponent implements OnInit {
   }
 
   async deleteUser(userId: User["id"]) {
-    await this.adminService.deleteUser(userId);
-    this.loadUsers();
+    if (this.deleting()) return;
+    const ownAccount = this.authService.user.id === userId;
+    this.deleting.set(true);
+    this.deleteError.set(null);
+    try {
+      await this.adminService.deleteUser(userId);
+      this.closeModal(!ownAccount);
+      if (ownAccount) {
+        this.authService.refreshState();
+        if (this.authService.user.id === userId) this.authService.logout();
+      }
+    } catch (error) {
+      this.deleteError.set(
+        error instanceof HttpErrorResponse && error.status === 409
+          ? LAST_ADMIN_MESSAGE
+          : "Smazání účtu se nepodařilo potvrdit.",
+      );
+    } finally {
+      this.deleting.set(false);
+    }
   }
 
-  openModal(template: TemplateRef<any>) {
+  openModal(template: TemplateRef<any>, options?: ModalOptions) {
     if (this.modalRef) this.modalRef?.hide();
-    this.modalRef = this.modalService.show(template);
+    this.deleteError.set(null);
+    this.modalRef = this.modalService.show(template, options);
   }
 
   closeModal(changes: boolean) {

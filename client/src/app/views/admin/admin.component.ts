@@ -5,10 +5,16 @@ import {
   inject,
   ChangeDetectionStrategy,
 } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { TitleService } from "app/services/title.service";
 import { AuthService } from "../../services/auth.service";
 import { HeaderMenuComponent } from "../../shared/components/header-menu/header-menu.component";
-import { RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
+import {
+  Router,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+} from "@angular/router";
 
 @Component({
   selector: "admin",
@@ -19,7 +25,14 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
 })
 export class AdminComponent implements OnInit, OnDestroy {
   private titleService = inject(TitleService);
+  private router = inject(Router);
   authService = inject(AuthService);
+
+  constructor() {
+    this.authService.onLogout.pipe(takeUntilDestroyed()).subscribe(() => {
+      void this.router.navigateByUrl("/login", { replaceUrl: true });
+    });
+  }
 
   ngOnInit() {
     this.titleService.setTitle("Administrace");

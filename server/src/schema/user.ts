@@ -7,5 +7,6 @@ export interface UserToken {
   email?: string;
   roles: string[];
   managedProfiles: ProfileRecord["id"][];
+  accessVersion?: number;
   tokenCode?: ProfileRecord["tokenCode"];
 }

@@ -5,11 +5,17 @@ import {
   TemplateRef,
   OnDestroy,
   inject,
+  signal,
   ChangeDetectionStrategy,
 } from "@angular/core";
 import { map, distinctUntilChanged } from "rxjs/operators";
-import { ActivatedRoute } from "@angular/router";
-import { AdminService } from "app/services/admin.service";
+import { ActivatedRoute, Router } from "@angular/router";
+import {
+  AdminService,
+  isLastAdminConflict,
+  LAST_ADMIN_MESSAGE,
+} from "app/services/admin.service";
+import { AuthService } from "app/services/auth.service";
 import { User, Profile } from "app/schema";
 import { BsModalService, BsModalRef } from "ngx-bootstrap/modal";
 import { NgForm, FormsModule } from "@angular/forms";
@@ -28,7 +34,9 @@ export class AdminUserComponent implements OnInit, OnDestroy {
   private readonly changeDetectorRef = inject(ChangeDetectorRef);
 
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private adminService = inject(AdminService);
+  private authService = inject(AuthService);
   private modalService = inject(BsModalService);
   private toastService = inject(ToastService);
 
@@ -37,6 +45,7 @@ export class AdminUserComponent implements OnInit, OnDestroy {
   managedProfiles: Profile["id"][];
 
   modalRef: BsModalRef;
+  readonly saveError = signal<string | null>(null);
 
   ngOnInit() {
     this.route.params
@@ -52,6 +61,7 @@ export class AdminUserComponent implements OnInit, OnDestroy {
   }
 
   async loadUser(userId: number) {
+    this.saveError.set(null);
     this.user = await this.adminService.getUser(userId);
     this.managedProfiles = await this.adminService.getUserProfiles(userId);
 
@@ -59,13 +69,32 @@ export class AdminUserComponent implements OnInit, OnDestroy {
   }
 
   async saveUser(form: NgForm) {
-    await this.adminService.saveUser(this.user.id, form.value);
-    await this.adminService.saveUserProfiles(
-      this.user.id,
-      this.managedProfiles,
-    );
-    await this.loadUser(this.user.id);
+    this.saveError.set(null);
+    const userId = this.user.id;
+    const changes = {
+      ...form.value,
+      managedProfiles: this.managedProfiles,
+    };
+    try {
+      await this.adminService.saveUser(userId, changes);
+    } catch (error) {
+      this.saveError.set(
+        isLastAdminConflict(error)
+          ? LAST_ADMIN_MESSAGE
+          : "Uložení účtu se nepodařilo potvrdit.",
+      );
+      return;
+    }
     this.toastService.toast("Uloženo.", "notice");
+    if (this.authService.user.id === userId) {
+      await this.authService.renewToken();
+      if (!this.authService.logged) return;
+      if (changes.role !== this.authService.ROLE_FULL_ADMIN) {
+        await this.router.navigate(["/admin/profily"]);
+        return;
+      }
+    }
+    await this.loadUser(userId);
   }
 
   openModal(template: TemplateRef<any>) {

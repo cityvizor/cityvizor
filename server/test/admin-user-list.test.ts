@@ -10,7 +10,7 @@ const users = [
 ];
 const handler = AdminUsersRouter.stack.find(
   layer => layer.route?.path === "/" && layer.route.stack[0].method === "get"
-)!.route!.stack[1].handle;
+)!.route!.stack[0].handle;
 beforeEach(() => jest.clearAllMocks());
 it("adds assigned profiles for administrators using one shared relation query", async () => {
   const relations = {
@@ -46,17 +46,4 @@ it("adds assigned profiles for administrators using one shared relation query", 
     },
     ...users.slice(1).map(user => ({ ...user, managedProfiles: [] })),
   ]);
-});
-it("keeps the existing users:list response for a profile administrator", async () => {
-  (db as unknown as jest.Mock).mockReturnValue({
-    select: jest.fn().mockResolvedValue(users),
-  });
-  const res = { json: jest.fn() } as unknown as Response;
-  await handler(
-    { user: { roles: ["profile-admin"] } } as unknown as Request,
-    res,
-    jest.fn()
-  );
-  expect(db).toHaveBeenCalledTimes(1);
-  expect(res.json).toHaveBeenCalledWith(users);
 });

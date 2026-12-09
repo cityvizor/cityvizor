@@ -7,7 +7,8 @@ let current: Identity | null = null;
 let signature = "";
 let generation = 0;
 const listeners = new Set<() => void>();
-let renewing: Promise<void> | null = null;
+let renewing: { controller: AbortController; promise: Promise<void> } | null =
+  null;
 export function refreshFromStorage() {
   const next = decode(localStorage.getItem("id_token"));
   const nextSignature = identityScope(next);
@@ -63,6 +64,10 @@ export async function login(username: string, password: string) {
       throw new Error("Přihlášení se nezdařilo. Zkontrolujte login a heslo.", {
         cause: error,
       });
+    if (error instanceof ApiError && error.status === 429)
+      throw new Error("Přihlášení je dočasně vytížené. Zkuste to za chvíli.", {
+        cause: error,
+      });
     throw error;
   }
   if (attempt !== generation)
@@ -72,39 +77,69 @@ export async function login(username: string, password: string) {
   localStorage.setItem("id_token", token);
   refreshFromStorage();
 }
-export function renew() {
-  if (renewing) return renewing;
-  const start = localStorage.getItem("id_token");
-  const startedGeneration = generation;
-  if (!decode(start)) return Promise.resolve();
-  renewing = (async () => {
+export function renew({ expectedRole }: { expectedRole?: string } = {}) {
+  if (renewing && expectedRole === undefined) return renewing.promise;
+  renewing?.controller.abort();
+  const identity = decode(localStorage.getItem("id_token"));
+  if (!identity) {
+    refreshFromStorage();
+    return Promise.resolve();
+  }
+  const controller = new AbortController();
+  const promise = (async () => {
     try {
-      const token = await request<string>(
-        "/api/account/login/renew",
-        {},
-        "text",
-      );
-      if (
-        localStorage.getItem("id_token") === start &&
-        generation === startedGeneration &&
-        decode(token)
-      ) {
-        localStorage.setItem("id_token", token);
-        refreshFromStorage();
+      for (let retries = 0; ; retries++) {
+        const start = localStorage.getItem("id_token");
+        const startedGeneration = generation;
+        let token: string | null = null;
+        let unauthorized = false;
+        try {
+          token = await request<string>(
+            "/api/account/login/renew",
+            { cache: "no-store", signal: controller.signal },
+            "text",
+          );
+        } catch (error) {
+          unauthorized = error instanceof ApiError && error.status === 401;
+        }
+        if (controller.signal.aborted) return;
+
+        const latest = localStorage.getItem("id_token");
+        if (latest !== start || generation !== startedGeneration) {
+          if (expectedRole === undefined) return;
+          const replacement = decode(latest);
+          if (
+            replacement?.id !== identity.id ||
+            replacement.roles.includes(expectedRole)
+          ) {
+            refreshFromStorage();
+            return;
+          }
+          // A different tab renewed the same account with the previous role.
+          if (retries < 2) continue;
+          logout();
+          return;
+        }
+
+        const next = decode(token);
+        if (
+          token &&
+          next?.id === identity.id &&
+          (expectedRole === undefined || next.roles.includes(expectedRole))
+        ) {
+          localStorage.setItem("id_token", token);
+          refreshFromStorage();
+        } else if (expectedRole !== undefined || unauthorized) {
+          logout();
+        }
+        return;
       }
-    } catch (e) {
-      if (
-        e instanceof ApiError &&
-        e.status === 401 &&
-        localStorage.getItem("id_token") === start &&
-        generation === startedGeneration
-      )
-        logout();
     } finally {
-      renewing = null;
+      if (renewing?.controller === controller) renewing = null;
     }
   })();
-  return renewing;
+  renewing = { controller, promise };
+  return promise;
 }
 refreshFromStorage();
 const storageListener = (e: StorageEvent) => {

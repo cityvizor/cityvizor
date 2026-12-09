@@ -6,7 +6,7 @@ import { user, assignments, profiles } from "@/api/profiles";
 import { keys } from "@/api/query-keys";
 import { request, json } from "@/api/http";
 import { queryClient } from "@/app/providers";
-import { useIdentity } from "@/auth/auth-store";
+import { renew, useIdentity } from "@/auth/auth-store";
 import { useDirty } from "@/shared/use-dirty";
 import {
   Button,
@@ -54,8 +54,7 @@ function UserEditor({
     [deleting, setDeleting] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(),
-    [message, setMessage] = useState(""),
-    [observed, setObserved] = useState("");
+    [message, setMessage] = useState("");
   const dirty = JSON.stringify([draft, ids]) !== baseline;
   useDirty(dirty);
   const available = useQuery({
@@ -73,8 +72,7 @@ function UserEditor({
           setBusy(true);
           setError(null);
           setMessage("");
-          setObserved("");
-          let first = false;
+          const managedProfiles = draft.role === "admin" ? [] : ids;
           try {
             await request(
               "/api/admin/users/" + id,
@@ -83,15 +81,23 @@ function UserEditor({
                 name: draft.name || null,
                 email: draft.email || null,
                 ...(draft.role ? { role: draft.role } : {}),
+                managedProfiles,
               }),
               "text",
             );
-            first = true;
-            await request(
-              "/api/admin/users/" + id + "/profiles",
-              json("PUT", draft.role === "admin" ? [] : ids),
-              "text",
-            );
+            if (
+              identity?.id === id &&
+              draft.role &&
+              !identity.roles.includes(draft.role)
+            ) {
+              const next = { ...draft, login: draft.login.trim() };
+              setDraft(next);
+              setIds(managedProfiles);
+              setBaseline(JSON.stringify([next, managedProfiles]));
+              setMessage("Údaje a přiřazení uloženy.");
+              await renew({ expectedRole: draft.role });
+              return;
+            }
             const [saved, savedIds] = await Promise.all([
               user(id),
               assignments(id),
@@ -102,11 +108,7 @@ function UserEditor({
               (saved.email || "") !== draft.email ||
               (draft.role && saved.role !== draft.role) ||
               JSON.stringify([...savedIds].sort((a, b) => a - b)) !==
-                JSON.stringify(
-                  [...(draft.role === "admin" ? [] : ids)].sort(
-                    (a, b) => a - b,
-                  ),
-                )
+                JSON.stringify([...managedProfiles].sort((a, b) => a - b))
             )
               throw new Error(
                 "Znovu načtené údaje neodpovídají zamýšlenému návrhu.",
@@ -122,56 +124,11 @@ function UserEditor({
             setDraft(next);
             setIds(savedIds);
             setBaseline(JSON.stringify([next, savedIds]));
-            setMessage(
-              "Údaje a přiřazení uloženy a znovu načteny." +
-                (identity?.id === id
-                  ? " Změna vlastních práv vyžaduje obnovu přihlášení."
-                  : ""),
-            );
+            setMessage("Údaje a přiřazení uloženy a znovu načteny.");
             await queryClient.invalidateQueries({ queryKey: keys.users });
+            if (identity?.id === id) await renew();
           } catch (e) {
-            setError(
-              new Error(
-                (first
-                  ? "Údaje účtu uloženy, přiřazení se nepodařilo potvrdit. "
-                  : "Uložení účtu nebylo potvrzeno. ") +
-                  (e instanceof Error ? e.message : ""),
-              ),
-            );
-            if (first) {
-              try {
-                const [actual, actualIds] = await Promise.all([
-                  user(id),
-                  assignments(id),
-                ]);
-                queryClient.setQueryData(keys.user(id), actual);
-                queryClient.setQueryData(keys.assignments(id), actualIds);
-                setBaseline(
-                  JSON.stringify([
-                    {
-                      login: actual.login,
-                      name: actual.name || "",
-                      email: actual.email || "",
-                      role: actual.role || "",
-                    },
-                    actualIds,
-                  ]),
-                );
-                setObserved(
-                  "Znovu načtený stav: login " +
-                    actual.login +
-                    ", role " +
-                    (actual.role || "bez role") +
-                    ", profily " +
-                    (actualIds.join(", ") || "žádné") +
-                    ". Zamýšlený návrh formuláře zůstal zachovaný.",
-                );
-              } catch {
-                setObserved(
-                  "Ani nové čtení se nepodařilo. Před opakováním ověřte účet.",
-                );
-              }
-            }
+            setError(e);
           } finally {
             await queryClient.invalidateQueries({
               queryKey: ["profile-managers"],
@@ -225,13 +182,8 @@ function UserEditor({
                 </Button>
               </>
             )}
-            <p className="muted">
-              Údaje účtu a přístupy se mohou uložit odděleně. Po změně přístupů
-              může být potřeba znovu se přihlásit.
-            </p>
           </section>
           <ErrorMessage error={error || available.error} />
-          {observed && <Notice>{observed}</Notice>}
           {message && <Notice>{message}</Notice>}
           <footer className="form-actions">
             <span>{dirty ? "Neuložené změny" : "Všechny změny uložené"}</span>
