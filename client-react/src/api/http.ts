@@ -27,7 +27,10 @@ async function safeFetch(
 }
 export async function request<T = undefined>(
   path: string,
-  init: RequestInit = {},
+  {
+    expectedAccountId,
+    ...init
+  }: RequestInit & { expectedAccountId?: number } = {},
   kind: "json" | "text" = "json",
 ): Promise<T> {
   const url = new URL(path, location.origin);
@@ -36,8 +39,13 @@ export async function request<T = undefined>(
   const headers = new Headers(init.headers);
   const token =
     path === "/api/account/login" ? null : localStorage.getItem("id_token");
-  const scope = identityScope(decodeIdentity(token));
-  assertRequestPermission(url.pathname, decodeIdentity(token));
+  const identity = decodeIdentity(token);
+  if (expectedAccountId !== undefined && identity?.id !== expectedAccountId)
+    throw new Error(
+      "Přihlášený účet se změnil. Otevřete nastavení účtu znovu.",
+    );
+  const scope = identityScope(identity);
+  assertRequestPermission(url.pathname, identity);
   if (token) headers.set("Authorization", "Bearer " + token);
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");

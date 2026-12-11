@@ -1,18 +1,22 @@
 import { useState } from "react";
 import type { User } from "@/api/types";
 import { request, json } from "@/api/http";
+import { updateSelfPassword } from "@/api/account";
 import { logout, useIdentity } from "@/auth/auth-store";
 import { Button, Field, Modal, ErrorMessage } from "@/components/ui/primitives";
 import { toast } from "sonner";
 export function Password({
   user,
+  selfService = false,
   onClose,
 }: {
   user: User;
+  selfService?: boolean;
   onClose: () => void;
 }) {
   const identity = useIdentity();
-  const [password, setPassword] = useState(""),
+  const [currentPassword, setCurrentPassword] = useState(""),
+    [password, setPassword] = useState(""),
     [confirm, setConfirm] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
@@ -32,11 +36,14 @@ export function Password({
           }
           setBusy(true);
           try {
-            await request(
-              "/api/admin/users/" + user.id,
-              json("PATCH", { password }),
-              "text",
-            );
+            if (selfService)
+              await updateSelfPassword(user.id, currentPassword, password);
+            else
+              await request(
+                "/api/admin/users/" + user.id,
+                json("PATCH", { password }),
+                "text",
+              );
             toast.success("Heslo bylo nastaveno.");
             setPassword("");
             setConfirm("");
@@ -49,6 +56,17 @@ export function Password({
           }
         }}
       >
+        {selfService && (
+          <Field label="Současné heslo">
+            <input
+              required
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </Field>
+        )}
         <Field label="Nové heslo">
           <input
             required
@@ -80,7 +98,12 @@ export function Password({
           <Button
             variant="primary"
             type="submit"
-            disabled={busy || !password || password !== confirm}
+            disabled={
+              busy ||
+              (selfService && !currentPassword) ||
+              !password ||
+              password !== confirm
+            }
           >
             Uložit heslo
           </Button>

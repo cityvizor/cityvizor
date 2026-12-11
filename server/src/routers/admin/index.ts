@@ -4,6 +4,7 @@ import express from "express";
 import { AdminProfileYearsRouter } from "./profile-years";
 import { AdminProfilesRouter } from "./profiles";
 import { AdminUsersRouter } from "./users";
+import { AdminAccountRouter } from "./account";
 import { AdminProfileImportTokenRouter } from "./profile-import-token";
 import { AdminProfileImportsRouter } from "./profile-imports";
 import { AdminProfileManagersRouter } from "./profile-managers";
@@ -36,6 +37,7 @@ router.use(
 
 /* USERS */
 router.use("/users", AdminUsersRouter);
+router.use("/account", AdminAccountRouter);
 
 /* SETTINGS OPTIONS */
 router.use("/pbo-categories", PboCategoriesRouter);

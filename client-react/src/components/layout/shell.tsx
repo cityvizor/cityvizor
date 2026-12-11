@@ -26,10 +26,17 @@ export function Shell() {
       </main>
     );
   const admin = hasRole("admin");
+  const accountName = identity.name || identity.email || identity.login;
   const accountFooter = (
     <div className="sidebar-bottom">
       <strong className={identity.name ? undefined : "sidebar-account-address"}>
-        {identity.name || identity.email || identity.login}
+        <Link
+          to="/admin/spravci/$userId"
+          params={{ userId: String(identity.id) }}
+          onClick={() => setOpen(false)}
+        >
+          {accountName}
+        </Link>
       </strong>
       <small>{admin ? "Globální administrátor" : "Správce profilů"}</small>
       <a href="/admin/">Původní administrace</a>

@@ -57,6 +57,8 @@ export function assertRequestPermission(
   if (
     manager &&
     [
+      "/api/admin/account",
+      "/api/admin/account/password",
       "/api/admin/profiles",
       "/api/admin/sections",
       "/api/admin/pbo-categories",

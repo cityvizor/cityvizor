@@ -14,14 +14,18 @@ import { CreateUser } from "./create-user";
 import { Password } from "./password";
 import { DeleteUser } from "./delete-user";
 import { UserDetail } from "./user-editor";
+import { SelfAccount } from "./self-account";
 export function UsersGuard({ id }: { id?: number }) {
-  useIdentity();
-  if (!hasRole("admin"))
+  const identity = useIdentity();
+  if (!hasRole("admin")) {
+    if (identity && identity.id === id && hasRole("profile-admin"))
+      return <SelfAccount id={identity.id} />;
     return (
       <Notice>
         Správa účtů je dostupná pouze globálnímu administrátorovi.
       </Notice>
     );
+  }
   if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0))
     return <Notice>Neplatné ID účtu.</Notice>;
   return id === undefined ? <UserList /> : <UserDetail key={id} id={id} />;
