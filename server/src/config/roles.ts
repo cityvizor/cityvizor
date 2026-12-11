@@ -56,6 +56,7 @@ export const aclRoles = {
 
   "profile-admin": {
     can: {
+      "account:manage-self": true,
       "profiles:list": true,
       "profiles:read": req => isManagedProfile(req),
       "profiles:write": req => isManagedProfile(req),

@@ -140,21 +140,26 @@ export function Modal({
 export function Confirm({
   title,
   description,
+  children,
   onConfirm,
   onClose,
   actionLabel = "Smazat",
+  confirmDisabled = false,
 }: {
   title: string;
   description: string;
+  children?: ReactNode;
   onConfirm: () => Promise<void>;
   onClose: () => void;
   actionLabel?: string;
+  confirmDisabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   return (
     <Modal title={title} open onClose={onClose} busy={busy}>
       <p>{description}</p>
+      {children}
       <ErrorMessage error={error} />
       <footer>
         <Button disabled={busy} onClick={onClose}>
@@ -162,7 +167,7 @@ export function Confirm({
         </Button>
         <Button
           variant="danger"
-          disabled={busy}
+          disabled={busy || confirmDisabled}
           onClick={async () => {
             setBusy(true);
             try {
