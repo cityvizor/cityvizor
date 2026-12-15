@@ -7,7 +7,17 @@
   </div>
 }
 
-<h4>Import dat pro podprofily</h4>
+<h4>Hromadný export příspěvkovek z GINIS ODT</h4>
+@if (profileId$ | async; as profileId) {
+  <div class="card">
+    <div class="card-body">
+      POST {{ apiRoot }}/import/profiles/{{ profileId }}/subprofiles/plans/real
+    </div>
+  </div>
+  <p>V GINISu použijte tuto adresu a token zřizovatele. GINIS pošle jeden ZIP za každou organizaci.</p>
+}
+
+<h4>Import dat pro podprofily (společný ZIP)</h4>
 @if (profileId$ | async; as profileId) {
   <div class="card">
     <div class="card-body">

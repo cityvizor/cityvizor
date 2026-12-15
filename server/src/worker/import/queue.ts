@@ -83,6 +83,7 @@ export async function checkImportQueue() {
   let warningCount = 0;
   try {
     let result: Import.Result = { accountingChanged: false };
+    let defaultValidity: string | null | undefined;
     if (currentJob.format === "cityvizor") {
       result = await importCityvizor(options);
     } else if (currentJob.format === "internetstream") {
@@ -98,7 +99,7 @@ export async function checkImportQueue() {
       currentJob.format === "pbo_real_plan" ||
       currentJob.format === "pbo_aa_names"
     ) {
-      await importPbo(options);
+      defaultValidity = await importPbo(options);
     } else {
       throw Error(`Unsupported import type: ${currentJob.format}`);
     }
@@ -112,9 +113,19 @@ export async function checkImportQueue() {
       );
     }
 
-    await db<YearRecord>("app.years")
-      .where({ profileId: currentJob.profileId, year: currentJob.year })
-      .update({ validity: currentJob.validity });
+    if (currentJob.format === "pbo_real_plan") {
+      const year = trx<YearRecord>("app.years")
+        .where({ profileId: currentJob.profileId, year: currentJob.year });
+      if (currentJob.validity != null) {
+        await year.update({ validity: currentJob.validity });
+      } else if (defaultValidity) {
+        await year.whereNull("validity").update({ validity: defaultValidity });
+      }
+    } else {
+      await db<YearRecord>("app.years")
+        .where({ profileId: currentJob.profileId, year: currentJob.year })
+        .update({ validity: currentJob.validity });
+    }
   } catch (err) {
     console.error(`[WORKER] ${DateTime.local().toJSDate()} Import error`, err);
     if (err instanceof Error) {
