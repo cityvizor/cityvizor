@@ -52,6 +52,8 @@ const importFormats: { [key in FileType]: Import.Format } = {
 };
 
 const upload = multer({ dest: config.storage.tmp });
+const odtUpload = multer({ dest: config.storage.tmp, limits: { fileSize: 10 * 1024 * 1024 } });
+const odtCsvSizeLimit = 32 * 1024 * 1024;
 
 // KXX files are a single annual snapshot, so this endpoint always replaces data.
 router.post(
@@ -302,6 +304,105 @@ router.post(
     );
 
     return res.json(importDataFull);
+  }
+);
+
+router.post(
+  "/profiles/:profile/subprofiles/plans/real",
+  acl("profile-accounting:write"),
+  async (req, res, next) => {
+    const profileId = Number(req.params.profile);
+    if (!isPositiveInteger(req.params.profile) || profileId < 1 || profileId > 2147483647) {
+      return res.status(400).send("Invalid profile value.");
+    }
+    if (!await checkToken(profileId, req.user?.tokenCode)) {
+      return res.status(403).send("Invalid token.");
+    }
+    return next();
+  },
+  odtUpload.single("zipFile"),
+  async (req, res) => {
+    const file = req.file;
+    let importDir: string | undefined;
+    let queued = false;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        schema.validate(importAccountingSchema)(req, res, error => {
+          if (error) reject(error);
+          else resolve();
+        });
+      });
+
+      const year = Number(req.body.year);
+      if (!isPositiveInteger(req.body.year) || year < 1900 || year > 9999) {
+        return res.status(400).send("Invalid year value.");
+      }
+      const filename = file?.originalname.match(/^ODTPO\d+_00(\d{8})_(\d{4})(0[1-9]|1[0-2])_.+\.zip$/i);
+      if (!file?.size || !filename) {
+        return res.status(400).send("Expected a GINIS ODT ZIP with an organization identifier and YYYYMM period in its filename.");
+      }
+      const [, ico, exportYear, exportMonth] = filename;
+      if (Number(exportYear) !== year) {
+        return res.status(400).send("Import year does not match the ZIP filename.");
+      }
+
+      const directory = await Import.createImportDir();
+      importDir = directory;
+      let csvName: string | undefined;
+      try {
+        await extract(file.path, {
+          dir: directory,
+          onEntry(entry, zip) {
+            const fileType = (entry.externalFileAttributes >>> 16) & 0o170000;
+            const isRegular = (fileType === 0 || fileType === 0o100000) &&
+              (entry.externalFileAttributes & 0x10) === 0;
+            if (zip.entryCount !== 1 || !isRegular || !/^[^/\\]+\.csv$/i.test(entry.fileName) ||
+              entry.uncompressedSize < 1 || entry.uncompressedSize > odtCsvSizeLimit) {
+              throw new Error("Invalid ODT CSV entry.");
+            }
+            csvName = entry.fileName;
+          },
+        });
+      } catch {
+        return res.status(400).send("ZIP must contain one regular, non-empty CSV at its root (max 32 MiB).");
+      }
+      if (!csvName) {
+        return res.status(400).send("ZIP must contain one non-empty CSV at its root.");
+      }
+      // Pass the validated period to the worker in the staged filename.
+      const stagedName = `odt-${exportYear}-${exportMonth}.csv`;
+      if (csvName !== stagedName) {
+        await move(path.join(directory, csvName), path.join(directory, stagedName));
+      }
+
+      const result = await db.transaction(async transaction => {
+        const subprofiles = await transaction<ProfileRecord>("app.profiles")
+          .select("id")
+          .where({ parent: Number(req.params.profile), ico, type: "pbo" })
+          .limit(2)
+          .forUpdate();
+        if (!subprofiles.length) return 404;
+        if (subprofiles.length > 1) return 409;
+
+        const yearRecord = await ensureYearExists(subprofiles[0].id, year, transaction);
+        await createImportJob("pbo_real_plan", directory, yearRecord, false, req.body.validity, req.user?.id, transaction);
+        return 200;
+      });
+      queued = result === 200;
+      if (result === 404) return res.status(result).send("No matching contribution organization under this profile.");
+      if (result === 409) return res.status(result).send("Multiple contribution organizations match this identifier.");
+      return res.sendStatus(result);
+    } finally {
+      const cleanup = [file?.path, queued ? undefined : importDir];
+      for (const target of cleanup) {
+        if (!target) continue;
+        try {
+          await fs.remove(target);
+        } catch (error) {
+          logger.warn(`Unable to clean up ODT upload: ${String(error)}`);
+        }
+      }
+    }
   }
 );
 

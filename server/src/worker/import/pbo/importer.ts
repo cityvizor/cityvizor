@@ -6,6 +6,7 @@ import { DatabaseWriter } from "./writer";
 import { promisify } from "util";
 import { pipeline } from "stream";
 import { importLogger } from "../import-logger";
+import { DateTime } from "luxon";
 
 export async function importPbo(options: Import.Options) {
   importLogger.log(`Starting import: ${JSON.stringify(options)}}`);
@@ -38,4 +39,13 @@ export async function importPbo(options: Import.Options) {
   const dbWriter = new DatabaseWriter(options);
 
   await promisify(pipeline)(fileReader, csvParser, pboParser, dbWriter);
+  if (!options.append && options.format === "pbo_real_plan" && dbWriter.planCount === 0) {
+    throw new Error("Real plan CSV contains no data rows.");
+  }
+
+  if (options.format === "pbo_real_plan") {
+    const period = /^odt-(\d{4}-(?:0[1-9]|1[0-2]))\.csv$/.exec(file)?.[1];
+    if (period) return DateTime.fromISO(period, { zone: "utc" }).endOf("month").toISODate();
+  }
+  return undefined;
 }
