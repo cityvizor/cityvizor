@@ -7,6 +7,22 @@ import {
   ErrorMessage,
   Confirm,
 } from "@/components/ui/primitives";
+
+const importEndpoints = [
+  { path: "accounting", title: "Import pro tento profil" },
+  {
+    path: "subprofiles/plans/real",
+    title: "Hromadný export příspěvkovek z GINIS ODT",
+    description:
+      "V GINISu použijte tuto adresu a token zřizovatele. GINIS pošle jeden ZIP za každou organizaci.",
+  },
+  {
+    path: "subprofile-accounting",
+    title: "Import pro přímé podprofily (společný ZIP)",
+    description: "Jeden společný ZIP s dílčími ZIPy jednotlivých organizací.",
+  },
+];
+
 export function Integration() {
   const p = useProfile();
   const [token, setToken] = useState(""),
@@ -27,36 +43,17 @@ export function Integration() {
   return (
     <>
       <h2 className="sr-only">API a integrace</h2>
-      {["accounting", "subprofile-accounting"].map((endpoint, i) => (
-        <section className="card" key={endpoint}>
-          <h3>
-            {i ? "Import pro přímé podprofily" : "Import pro tento profil"}
-          </h3>
-          <p className="token">
-            POST{" "}
-            {location.origin + "/api/import/profiles/" + p.id + "/" + endpoint}
-          </p>
-          <Button
-            onClick={() =>
-              void copy(
-                location.origin +
-                  "/api/import/profiles/" +
-                  p.id +
-                  "/" +
-                  endpoint,
-              )
-            }
-          >
-            Kopírovat adresu
-          </Button>
-          {i === 1 && (
-            <p className="muted">
-              Původní vnější ZIP s organizacemi podle IČO. Není to univerzální
-              příjem jednotlivých GINIS ZIPů.
-            </p>
-          )}
-        </section>
-      ))}
+      {importEndpoints.map(({ path, title, description }) => {
+        const url = `${location.origin}/api/import/profiles/${p.id}/${path}`;
+        return (
+          <section className="card" key={path}>
+            <h3>{title}</h3>
+            <p className="token">POST {url}</p>
+            <Button onClick={() => void copy(url)}>Kopírovat adresu</Button>
+            {description && <p className="muted">{description}</p>}
+          </section>
+        );
+      })}
       <section className="card">
         <h2>Servisní token</h2>
         <p>

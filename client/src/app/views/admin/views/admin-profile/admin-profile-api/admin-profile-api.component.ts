@@ -29,7 +29,7 @@ export class AdminProfileApiComponent {
 
   token?: string;
 
-  apiRoot = environment.api_root;
+  readonly apiRoot = new URL(environment.api_root, window.location.origin).href;
 
   async generateToken(profileId: Profile["id"]) {
     this.token = await this.adminService.generateProfileImportToken(profileId);

@@ -97,6 +97,50 @@ paths:
           The dataFile and eventsFile structure is described at https://cityvizor.github.io/cityvizor/dokumentace/
 
           The zipFile must consist of dataFile, eventsFile (optional) and paymentsFile (optional) files ending _data.csv, _events.csv and _payments.csv respectively.
+  '/api/import/profiles/{profileId}/subprofiles/plans/real':
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema:
+          type: integer
+        description: Parent profile ID. Use the import token for this profile.
+    post:
+      summary: Import actuals for one contribution organization from GINIS ODT
+      description: Send one request per organization. The import replaces the organization's actuals for the given year.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [zipFile, year]
+              properties:
+                zipFile:
+                  type: string
+                  format: binary
+                  description: GINIS ODT ZIP (max 10 MiB) named ODTPO…_00{eight-digit-ICO}_{YYYYMM}_….zip with one regular CSV at its root (max 32 MiB uncompressed).
+                year:
+                  type: string
+                  pattern: '^[0-9]{4}$'
+                  description: Import year, which must match the period in the ZIP filename.
+                validity:
+                  type: string
+                  format: date
+                  description: New data validity date. If omitted, preserves the current date or, when none is set, uses the last day of the period in the ZIP filename.
+      responses:
+        '200':
+          description: Import queued. The target organization's import log reports the result. A CSV with no data rows cannot replace existing actuals.
+        '400':
+          description: Invalid year, filename or ZIP.
+        '401':
+          description: Missing profile-accounting write permission.
+        '403':
+          description: No write access to the parent profile or invalid import token.
+        '404':
+          description: No matching contribution organization under the parent profile.
+        '409':
+          description: More than one contribution organization under the parent profile has the same ICO.
   '/api/import/profiles/{profileId}/ginis-kxx':
     parameters:
       - name: profileId
