@@ -31,7 +31,7 @@ if [[ ! -z "$wait_for_host" ]]; then
     bash src/scripts/wait-for-it.sh "$wait_for_host"
 fi
 
-npm run migrate:latest
+npm run migrate:latest || exit $?
 
 if [[ ! -z "$set_admin" ]]; then
     npm run create-admin

@@ -57,9 +57,9 @@ module.exports = {
 
   email: {
     address: "",
-    smtp: "",
-    port: "",
-    user: "",
-    password: "",
+    smtp: process.env.EMAIL_SMTP || "",
+    port: process.env.EMAIL_PORT || "",
+    user: process.env.EMAIL_USER || "",
+    password: process.env.EMAIL_PASSWORD || "",
   },
 };
