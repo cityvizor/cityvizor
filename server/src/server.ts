@@ -10,11 +10,19 @@ dotenv.config();
 import config from "./config";
 
 /* ROUTING */
+import { recoveryEmailRouter } from "./routers/account/recovery-email";
 import { Routers } from "./routers";
+import {
+  createInvitationAcceptanceRouter,
+  createInvitationRouter,
+} from "./routers/account/invitations";
 
 /* MIDDLEWARE */
 import { ErrorHandler } from "./middleware/error-handler";
 import { loadRequestUser } from "./middleware/request-user";
+import { loadCookieUser } from "./middleware/auth-session";
+import { initializeAuth } from "./auth/runtime";
+import { isFeatureEnabled, REACT_ADMIN_FEATURE } from "./feature-flags";
 import bodyParser from "body-parser";
 
 import * as acl from "express-dynacl";
@@ -52,6 +60,39 @@ import { Params } from "express-jwt";
     app.use(compression());
   }
 
+  const auth = await initializeAuth();
+  app.locals.authReady = Boolean(auth);
+  app.locals.authRuntime = auth;
+  if (auth) {
+    app.use(createInvitationAcceptanceRouter(auth));
+    // The Better Auth Node handler reads the original request body stream.
+    app.all("/api/auth/*", async (req, res, next) => {
+      if (!(await isFeatureEnabled(REACT_ADMIN_FEATURE)))
+        return res.sendStatus(404);
+      return auth.handle(req, res, next);
+    });
+  }
+
+  /* AUTHENTICATION */
+  const { expressjwt: jwt } = await import("express-jwt");
+  app.use("/api", jwt(config.jwt as Params), (err, req, res, next) =>
+    err.code === "invalid_token" ? next() : next(err)
+  );
+  app.use(loadRequestUser());
+  if (auth) app.use(loadCookieUser(auth));
+
+  /* ACCESS CONTROL */
+  const aclOptions = {
+    roles: config.acl.roles,
+    defaultRoles: ["guest"],
+    userRoles: req => [...(req.user?.roles || [])],
+    unauthorized: (req, res) => res.sendStatus(req.csrfToken ? 403 : 401),
+    logConsole: true,
+  };
+  acl.config(aclOptions);
+
+  if (auth) app.use(createInvitationRouter(auth), recoveryEmailRouter(auth));
+
   // parse body
   app.use(bodyParser.json({})); // support json encoded bodies
   app.use(
@@ -60,22 +101,6 @@ import { Params } from "express-jwt";
       limit: "10000kb",
     })
   ); // support urlencoded bodies
-
-  /* AUTHENTICATION */
-  const { expressjwt: jwt } = await import("express-jwt");
-  app.use(jwt(config.jwt as Params), (err, req, res, next) =>
-    err.code === "invalid_token" ? next() : next(err)
-  );
-  app.use(loadRequestUser);
-
-  /* ACCESS CONTROL */
-  const aclOptions = {
-    roles: config.acl.roles,
-    defaultRoles: ["guest"],
-    userRoles: req => [...(req.user?.roles || [])],
-    logConsole: true,
-  };
-  acl.config(aclOptions);
 
   /* ROUTING */
   app.use(Routers);

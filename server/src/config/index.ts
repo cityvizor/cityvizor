@@ -16,7 +16,7 @@ export default {
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true,
     exposedHeaders: ["Location"],
-    allowedHeaders: ["Authorization", "Content-Type"],
+    allowedHeaders: ["Authorization", "Content-Type", "X-CSRF-Token"],
   },
 
   redis: {

@@ -14,15 +14,32 @@ function displayClaim(value: string | null): string | undefined {
 }
 
 export async function loadUser(id: number, accessVersion: number) {
+  return loadUserBy({ "u.id": id, "u.accessVersion": accessVersion });
+}
+
+export async function loadAuthUser(authUserId: string) {
+  return loadUserBy({ "u.authUserId": authUserId });
+}
+
+async function loadUserBy(criteria: Record<string, string | number>) {
   const rows = await db("app.users as u")
     .leftJoin("app.user_profiles as up", "up.userId", "u.id")
-    .select("u.login", "u.name", "u.email", "u.role", "up.profileId")
-    .where({ "u.id": id, "u.accessVersion": accessVersion });
+    .select(
+      "u.id",
+      "u.login",
+      "u.name",
+      "u.email",
+      "u.role",
+      "u.accessVersion",
+      "up.profileId"
+    )
+    .where(criteria)
+    .whereNull("u.disabledAt");
   const user = rows[0];
   if (!user) return;
 
   const identity: UserToken = {
-    id,
+    id: user.id,
     login: user.login,
     name: displayClaim(user.name),
     email: displayClaim(user.email),
@@ -30,29 +47,32 @@ export async function loadUser(id: number, accessVersion: number) {
     managedProfiles: rows.flatMap(row =>
       row.profileId === null ? [] : [row.profileId]
     ),
-    accessVersion,
+    accessVersion: user.accessVersion,
   };
   if (user.role === "admin" || user.role === "profile-admin")
     identity.roles.push(user.role);
   return identity;
 }
 
-export const loadRequestUser: RequestHandler = async (req, res, next) => {
-  const token = req.verifiedToken;
-  if (token) {
-    if (Number.isInteger(token.id) && token.id > 0) {
-      if (typeof token.accessVersion === "number") {
-        const user = await loadUser(token.id, token.accessVersion);
-        if (user) req.user = user;
-      }
-    } else if (
+export function loadRequestUser(): RequestHandler {
+  return async (req, res, next) => {
+    const token = req.verifiedToken;
+    const humanToken = token && Number.isInteger(token.id) && token.id > 0;
+    if (
+      token &&
+      !humanToken &&
       req.path.startsWith("/api/import/profiles/") &&
       token.roles?.length === 1 &&
       token.roles[0] === "importer" &&
       Number.isInteger(token.tokenCode)
     ) {
       req.user = token;
+      return next();
     }
-  }
-  next();
-};
+    if (humanToken && typeof token.accessVersion === "number") {
+      const user = await loadUser(token.id, token.accessVersion);
+      if (user) req.user = user;
+    }
+    return next();
+  };
+}

@@ -21,6 +21,13 @@ export async function withPasswordAttempt(
   res: Response,
   action: () => Promise<Response>
 ) {
+  const result = await runPasswordAttempt(action);
+  return result === "busy"
+    ? res.set("Retry-After", "1").sendStatus(429)
+    : result;
+}
+
+export async function runPasswordAttempt<T>(action: () => Promise<T>) {
   const now = performance.now();
   budget = Math.min(
     burst,
@@ -28,7 +35,7 @@ export async function withPasswordAttempt(
   );
   lastRefill = now;
   if (budget < 1 || activeAttempts >= maxConcurrentAttempts)
-    return res.set("Retry-After", "1").sendStatus(429);
+    return "busy" as const;
   budget -= 1;
   activeAttempts += 1;
   try {
@@ -42,11 +49,16 @@ export async function verifyPassword(
   account:
     | Pick<UserRecord, "login">
     | (Pick<UserRecord, "id" | "role"> & { accessVersion: number | undefined }),
-  password: string
+  password: string,
+  requireUnlinked = false
 ) {
   // Reserve the attempt before comparing passwords, across all API replicas.
   const [user] = await db<UserRecord>("app.users")
     .where(account)
+    .whereNull("disabledAt")
+    .modify(query => {
+      if (requireUnlinked) query.whereNull("authUserId");
+    })
     .whereNotNull("password")
     .where(query =>
       query
