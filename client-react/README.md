@@ -1,8 +1,8 @@
 # React administrace Cityvizoru
 
-Samostatný frontendový balíček vedle Angularu. Používá současné REST /api,
-účty, role a JWT. Veřejné profily, grafy a faktury zatím otevírá v Angularu.
-Nové přihlášení, registrace a pozvánky jsou odložené.
+React používá Better Auth a serverové relace. Angular dál používá JWT.
+Obě administrace sdílejí účty, role a přiřazení v Cityvizoru.
+Veřejné profily, grafy a faktury se otevírají v Angularu.
 
 ## Jeden klientský kontejner
 
@@ -35,7 +35,7 @@ Pro již běžící lokál:
 
 Produkční varianta vynechá `compose.dev.yml`. Kvůli změně frontendů
 nespouštějte plošné up serveru/workeru: jejich entrypoint provádí migrace
-a volba -a resetuje admina. Staré `compose.react*.yml` a samostatný React
+a volba -a při vypnutém Reactu zakládá chybějícího admina. Staré `compose.react*.yml` a samostatný React
 Dockerfile byly odstraněné; současný postup je nepotřebuje.
 
 Publish workflow sestavuje stejný původní klientský image z kořene projektu
@@ -54,17 +54,20 @@ Otevřete http://localhost:5173/react/. Vite předává /api na
 http://localhost:4200; jiný backend lze zvolit pomocí
 API_PROXY_TARGET=http://localhost:3000. V Compose vývoji je nastavený interní
 server.cityvizor:3000. Proměnná patří dev serveru, není v browserovém bundlu.
-Port 5173 má vlastní localStorage a nesdílí přihlášení s portem 4200.
-
-React se spustí, když `GET /api/public/features` vrátí `"react-admin": true`.
-Migrace zakládá flag vypnutý. Po aplikaci migrace ho pro místní vývoj zapnete
-v databázi, kterou používá vývojové API.
+Před zapnutím Reactu aplikujte migrace a nastavte v API `BETTER_AUTH_URL`
+na přesný origin prohlížeče (včetně portu), samostatné `BETTER_AUTH_SECRET`
+(alespoň 32 bajtů), `EMAIL_SMTP`, `EMAIL_PORT` a odesílatele `EMAIL_USER`
+nebo `BETTER_AUTH_EMAIL_FROM`. Pro přihlášení k SMTP slouží `EMAIL_USER` a
+`EMAIL_PASSWORD`. Mimo lokální HTTP použijte HTTPS a nastavte
+`BETTER_AUTH_TRUSTED_PROXIES` na IP přímých proxy oddělené čárkami.
+Ověřte funkční účet globálního admina ještě před zapnutím příznaku.
+`GET /api/public/features/auth` vrací dostupnost Reactu a konfigurace přihlášení.
 
 ```sql
 UPDATE app.feature_flags SET enabled = true WHERE name = 'react-admin';
 ```
 
-Při vypnutém nebo nedostupném flagu přesměruje nové načtení Reactu na `/login`.
+Při vypnutém flagu přesměruje nové načtení Reactu na `/login`.
 Původní přihlašovací formulář je dostupný na společném originu obou klientů.
 
 ## Stručné ověření
@@ -76,7 +79,7 @@ Původní přihlašovací formulář je dostupný na společném originu obou kl
 
 Build obsahuje TypeScript, není potřeba současně opakovat check-types.
 Root nabízí dev:react, build:react, check:react a test:e2e:react.
-E2E mají **17 klíčových scénářů** v e2e/admin.spec.ts, e2e/monitoring.spec.ts, e2e/user-assignments.spec.ts a e2e/profile-managers.spec.ts.
+E2E mají **19 klíčových scénářů** v e2e/admin.spec.ts, e2e/monitoring.spec.ts, e2e/user-assignments.spec.ts a e2e/profile-managers.spec.ts.
 Používají stávající
 root Playwright/Chromium, dva workery, dot výstup a pouze umělé API fixtures.
 Nepotvrzují DB, skutečnou autorizaci ani import workerem. Screenshot a kontext
@@ -102,7 +105,7 @@ jeho lint pravidlo o nekompatibilitě RHF/Table je vypnuté, ostatní hooks plat
 - Roky: vytvoření, zdroje, viditelnost, export a ověřované mazání.
 - CSV/KXX/PBO: vlastní režimy souborů, souhrn a dílčí výsledky.
 - Profilová historie, textový log, vydání a hromadné odvolání tokenů.
-- Účty: založení, role, explicitní přiřazení, hesla a mazání.
+- Účty: pozvánky, role, explicitní přiřazení, deaktivace a mazání.
 
 Profil se otevírá na `/react/admin/profily/:id/prehled`. První záložka Přehled
 ukazuje dostupné roky, letošní rok, poslední chyby roků, dostupné přímé podprofily
@@ -117,12 +120,18 @@ Nahrát data přímo u roku. Nastavení je jeden formulář v pojmenovaných kar
 znak se ukládá samostatně. Průvodce má pět kroků a udržuje aktivní krok ve výřezu.
 Vzhled vychází z dodaných HTML prototypů; používají se lokální váhy Inter.
 
-id_token se sdílí pouze na stejném originu. React reaguje na storage/focus,
-kontroluje platnost po minutě a obnovuje JWT po 30 minutách. Vydaný JWT
-neodráží změnu práv v DB okamžitě; starší Angular má vlastní prodlevy.
+Stávající uživatelé zadávají své jméno a heslo i v Reactu. Při prvním
+přihlášení se automaticky vytvoří propojená identita. V Zabezpečení účtu
+si ověří e-mail pro obnovu hesla. Po změně nebo obnově hesla v Reactu
+či zapnutí dobrovolného MFA skončí přístup daného účtu do Angularu.
+Nové účty zve globální admin v Reactu. Přihlašují se pouze tam e-mailem.
+
+React kontroluje relaci přes `/api/account/me` při návratu do okna,
+změně relace v jiné kartě a každou minutu. Přihlášení v Angularu je nezávislé.
+API ověřuje aktuální práva z databáze při každém chráněném požadavku.
 
 API nepodporuje PATCH rozpočtového CSV ani názvů analytických účtů PBO.
-Účet a přiřazení se ukládají odděleně a mohou skončit částečně. Přijetí souboru
+Účet a přiřazení se ukládají společně. Přijetí souboru
 není dokončení importu; přijaté ani nejisté úlohy se automaticky neopakují.
 Export není úplná záloha. Odvolání tokenů je hromadné. Oba klienti používají
 tutéž DB, takže návrat starého image nevrací změny dat.

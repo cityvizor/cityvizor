@@ -1,7 +1,13 @@
 <div class="container">
-  <button (click)="openModal(createUserModal)" class="btn btn-primary mb-4">
-    Přidat správce
-  </button>
+  @if (reactAdmin) {
+    <a class="btn btn-primary mb-4" href="/react/admin/spravci"
+      >Pozvat správce v nové administraci</a
+    >
+  } @else {
+    <button (click)="openModal(createUserModal)" class="btn btn-primary mb-4">
+      Přidat správce
+    </button>
+  }
 
   <table class="table table-hover" aria-label="Správci">
     <thead>
@@ -92,14 +98,18 @@
                 role="menu"
                 aria-labelledby="button-basic"
               >
-                <li role="menuitem">
-                  <a
-                    class="dropdown-item"
-                    (click)="currentUser = user; openModal(changePasswordModal)"
-                    >Nastavit heslo</a
-                  >
-                </li>
-                <li class="divider dropdown-divider"></li>
+                @if (!reactAdmin) {
+                  <li role="menuitem">
+                    <a
+                      class="dropdown-item"
+                      (click)="
+                        currentUser = user; openModal(changePasswordModal)
+                      "
+                      >Nastavit heslo</a
+                    >
+                  </li>
+                  <li class="divider dropdown-divider"></li>
+                }
                 <li role="menuitem">
                   <a
                     class="dropdown-item"

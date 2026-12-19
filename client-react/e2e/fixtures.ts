@@ -36,22 +36,18 @@ export const account = {
   email: "",
   role: "profile-admin",
 };
-export function token(role = "admin", managed = [1], id = 99) {
-  return (
-    "e30." +
-    Buffer.from(
-      JSON.stringify({
-        id,
-        login: "fixture-" + role,
-        roles: ["user", role],
-        managedProfiles: managed,
-        exp: Math.floor(Date.now() / 1000) + 86400,
-      }),
-    ).toString("base64url") +
-    ".fixture"
-  );
+export function session(role = "admin", managedProfiles = [1], id = 99) {
+  return {
+    id,
+    login: "fixture-" + role,
+    roles: ["user", role],
+    managedProfiles,
+    csrfToken: "csrf-" + id,
+    sessionMarker: "session-" + id,
+  };
 }
 export interface State {
+  session: ReturnType<typeof session> | null;
   profiles: typeof profiles;
   years: Record<string, unknown>[];
   account: typeof account;
@@ -60,8 +56,9 @@ export interface State {
 }
 export const test = base.extend<{ state: State }>({
   state: [
-    async ({ page }, use) => {
+    async ({ context }, use) => {
       const state: State = {
+        session: session(),
         profiles: structuredClone(profiles),
         years: [
           {
@@ -77,14 +74,7 @@ export const test = base.extend<{ state: State }>({
         assignments: [1],
         calls: [],
       };
-      await page.addInitScript((value) => {
-        if (
-          !localStorage.getItem("id_token") &&
-          !sessionStorage.getItem("fixture_anonymous")
-        )
-          localStorage.setItem("id_token", value);
-      }, token());
-      await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
+      await context.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
         const req = route.request(),
           url = new URL(req.url()),
           path = url.pathname,
@@ -102,10 +92,50 @@ export const test = base.extend<{ state: State }>({
             contentType: "application/json",
             body: JSON.stringify(value),
           });
-        if (path === "/api/account/login")
-          return route.fulfill({ contentType: "text/plain", body: token() });
-        if (path === "/api/account/login/renew")
-          return route.fulfill({ contentType: "text/plain", body: token() });
+        if (path === "/api/account/me")
+          return reply(state.session, state.session ? 200 : 401);
+        if (path === "/api/auth/sign-in/email") {
+          state.session = session();
+          return reply({});
+        }
+        if (path === "/api/auth/sign-out") {
+          if (
+            !state.session ||
+            req.headers()["x-csrf-token"] !== state.session.csrfToken
+          )
+            return reply({}, 403);
+          state.session = null;
+          return reply({});
+        }
+        if (path === "/api/admin/account") {
+          if (
+            state.session?.id !== state.account.id ||
+            req.headers()["x-csrf-token"] !== state.session.csrfToken
+          )
+            return reply({}, 403);
+          if (method === "PATCH") Object.assign(state.account, body);
+          if (method === "DELETE") {
+            if (
+              (body as { currentPassword: string }).currentPassword !==
+              "fixture-only"
+            )
+              return reply({}, 422);
+            state.session = null;
+            return route.fulfill({ status: 204 });
+          }
+          return reply(state.account);
+        }
+        if (path === "/api/auth/change-password") {
+          if (
+            !state.session ||
+            req.headers()["x-csrf-token"] !== state.session.csrfToken
+          )
+            return reply({}, 403);
+          state.session = null;
+          return reply({});
+        }
+        if (path === "/api/public/features/auth")
+          return reply({ reactAdmin: true, authReady: true });
         if (path === "/api/public/features")
           return reply({
             "react-admin": true,
@@ -132,6 +162,7 @@ export const test = base.extend<{ state: State }>({
             },
           ]);
         if (path.includes("/check-login/")) return reply(false);
+        if (path === "/api/admin/users/11/invitation") return reply(null);
         if (path === "/api/admin/users/11/profiles") {
           if (method === "PUT") state.assignments = body as number[];
           return method === "GET"

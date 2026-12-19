@@ -1,80 +1,132 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
-import { login, useIdentity, hasAccess, logout } from "@/auth/auth-store";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import { ApiError, json, request } from "@/api/http";
+import { toast } from "sonner";
 import {
-  Button,
-  Field,
-  ErrorMessage,
-  Notice,
-} from "@/components/ui/primitives";
+  finishSessionChange,
+  hasAccess,
+  login,
+  logout,
+  refreshAuth,
+  useAuthMode,
+  useIdentity,
+} from "@/auth/auth-store";
+import { AuthForm, AuthPage, VerificationForm } from "@/auth/forms";
+import { Button, Field, Notice } from "@/components/ui/primitives";
+
 export const Route = createFileRoute("/login")({ component: Login });
-const schema = z.object({
-  username: z.string().min(1, "Zadejte login."),
-  password: z.string().min(1, "Zadejte heslo."),
-});
+
 function Login() {
   const identity = useIdentity();
-  const [error, setError] = useState<unknown>();
-  const form = useForm({
-    resolver: zodResolver(schema),
-    defaultValues: { username: "", password: "" },
-  });
+  const mode = useAuthMode();
+  const currentPassword = useRef<HTMLInputElement>(null);
+  const [upgrade, setUpgrade] = useState(false);
+  const [verify, setVerify] = useState(false);
   if (identity && hasAccess()) return <Navigate to="/admin" replace />;
+
   return (
-    <main className="login">
-      <a className="brand" href="/">
-        city<span>vizor</span>
-      </a>
-      <div className="card">
-        <h1>Přihlášení do administrace</h1>
-        <p className="muted">Použijte svůj současný účet Cityvizoru.</p>
-        {identity ? (
-          <>
-            <Notice>Tento účet nemá administrační roli.</Notice>
-            <Button onClick={logout}>Odhlásit</Button>
-          </>
-        ) : (
-          <form
-            onSubmit={form.handleSubmit(async (values) => {
-              setError(null);
-              try {
-                await login(values.username, values.password);
-              } catch (e) {
-                setError(e);
-              }
-            })}
+    <AuthPage title="Přihlášení do administrace">
+      {mode === "unavailable" ? (
+        <>
+          <Notice>Přihlášení je momentálně nedostupné.</Notice>
+          <Button onClick={() => void refreshAuth(true)}>Zkusit znovu</Button>
+        </>
+      ) : identity ? (
+        <>
+          <Notice>Tento účet nemá administrační roli.</Notice>
+          <Button
+            onClick={() =>
+              void logout().catch(() => toast.error("Odhlášení se nepodařilo."))
+            }
           >
-            <Field
-              label="Login"
-              error={form.formState.errors.username?.message}
-            >
-              <input autoComplete="username" {...form.register("username")} />
-            </Field>
-            <Field
-              label="Heslo"
-              error={form.formState.errors.password?.message}
-            >
+            Odhlásit
+          </Button>
+        </>
+      ) : verify ? (
+        <VerificationForm
+          onVerified={finishSessionChange}
+          onBack={() => setVerify(false)}
+        />
+      ) : (
+        <>
+          <AuthForm
+            key={mode}
+            submit={upgrade ? "Nastavit nové heslo" : "Přihlásit se"}
+            secondary={
+              upgrade && <Button onClick={() => setUpgrade(false)}>Zpět</Button>
+            }
+            failure="Zkontrolujte uživatelské jméno nebo e-mail a heslo."
+            onSubmit={async (data) => {
+              const username = String(data.get("username"));
+              const password = String(data.get("password"));
+              if (upgrade) {
+                await request(
+                  "/api/account/upgrade-password",
+                  json("POST", {
+                    username,
+                    currentPassword: password,
+                    password: data.get("newPassword"),
+                  }),
+                  "text",
+                );
+                if (currentPassword.current) currentPassword.current.value = "";
+                setUpgrade(false);
+                toast.success("Heslo bylo změněno. Přihlaste se novým heslem.");
+                return;
+              }
+              try {
+                setVerify((await login(username, password)) === "mfa");
+              } catch (error) {
+                if (!(
+                  error instanceof ApiError &&
+                  error.code === "LEGACY_PASSWORD_CHANGE"
+                ))
+                  throw error;
+                setUpgrade(true);
+              }
+            }}
+          >
+            <Field label="Uživatelské jméno nebo e-mail">
               <input
-                type="password"
-                autoComplete="current-password"
-                {...form.register("password")}
+                name="username"
+                type="text"
+                autoComplete="username"
+                required
               />
             </Field>
-            <ErrorMessage error={error} />
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={form.formState.isSubmitting}
-            >
-              Přihlásit se
-            </Button>
-          </form>
-        )}
-      </div>
-      <a href="/login">Původní přihlášení</a>
-    </main>
+            <Field label="Heslo">
+              <input
+                ref={currentPassword}
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </Field>
+            {upgrade && (
+              <>
+                <Notice>
+                  Staré přihlášení ověřuje jen prvních 72 bajtů hesla. Zvolte
+                  nové heslo o délce 12 až 128 znaků. Po změně se přihlásíte už
+                  jen do nové administrace.
+                </Notice>
+                <Field label="Nové heslo">
+                  <input
+                    type="password"
+                    name="newPassword"
+                    autoComplete="new-password"
+                    minLength={12}
+                    maxLength={128}
+                    required
+                  />
+                </Field>
+              </>
+            )}
+          </AuthForm>
+          <Link to="/obnova-hesla">Zapomenuté heslo</Link>
+          <a href="/login">Původní přihlášení</a>
+        </>
+      )}
+    </AuthPage>
   );
 }

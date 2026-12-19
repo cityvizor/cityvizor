@@ -40,6 +40,7 @@
           <input
             type="text"
             name="login"
+            [readOnly]="reactAdmin"
             [ngModel]="$safeNavigationMigration(user?.login)"
             class="form-control"
           />

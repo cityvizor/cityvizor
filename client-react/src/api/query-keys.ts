@@ -7,6 +7,7 @@ export const keys = {
   profileManagers: (id: number) => ["profile-managers", id] as const,
   users: ["users"] as const,
   user: (id: number) => ["user", id] as const,
+  invitation: (id: number) => ["account-invitation", id] as const,
   assignments: (id: number) => ["assignments", id] as const,
   options: (name: string) => ["options", name] as const,
 };

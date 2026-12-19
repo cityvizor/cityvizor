@@ -11,7 +11,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { Button, Notice, ErrorMessage } from "@/components/ui/primitives";
 import { dateTime } from "@/shared/profile-links";
 import { CreateUser } from "./create-user";
-import { Password } from "./password";
+
 import { DeleteUser } from "./delete-user";
 import { UserDetail } from "./user-editor";
 import { SelfAccount } from "./self-account";
@@ -44,7 +44,6 @@ function UserList() {
     queryFn: ({ signal }) => users(signal),
   });
   const [creating, setCreating] = useState(false),
-    [password, setPassword] = useState<User>(),
     [deleting, setDeleting] = useState<User>();
   const columns = useMemo<ColumnDef<User>[]>(
     () => [
@@ -85,10 +84,6 @@ function UserList() {
           <ActionMenu
             label={"Akce účtu " + row.original.login}
             actions={[
-              {
-                label: "Nastavit heslo",
-                onClick: () => setPassword(row.original),
-              },
               {
                 label: "Smazat účet",
                 danger: true,
@@ -138,7 +133,6 @@ function UserList() {
                 <ActionMenu
                   label={"Akce účtu " + u.login}
                   actions={[
-                    { label: "Nastavit heslo", onClick: () => setPassword(u) },
                     {
                       label: "Smazat účet",
                       danger: true,
@@ -162,9 +156,6 @@ function UserList() {
         />
       )}
       {creating && <CreateUser onClose={() => setCreating(false)} />}{" "}
-      {password && (
-        <Password user={password} onClose={() => setPassword(undefined)} />
-      )}{" "}
       {deleting && (
         <DeleteUser user={deleting} onClose={() => setDeleting(undefined)} />
       )}
@@ -179,6 +170,7 @@ function AccountIdentity({ user }: { user: User }) {
         {user.name || user.login}
       </Link>
       <small className="muted">{user.email || "Bez e-mailu"}</small>
+      {user.disabledAt && <small className="muted">Deaktivovaný účet</small>}
     </div>
   );
 }

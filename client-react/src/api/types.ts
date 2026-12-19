@@ -36,6 +36,9 @@ export interface User {
   email?: string | null;
   role?: string | null;
   lastLogin?: string | null;
+  canInvite?: boolean;
+  canRecover?: boolean;
+  disabledAt?: string | null;
   managedProfiles?: { id: number; name: string }[];
   managedProfilesError?: string;
 }
@@ -53,7 +56,8 @@ export interface Identity {
   email?: string;
   roles: string[];
   managedProfiles: number[];
-  exp: number;
+
+  mfaEnabled?: boolean;
 }
 export interface ImportJob {
   id: number;

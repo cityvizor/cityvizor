@@ -1,11 +1,13 @@
 import { flushSync } from "react-dom";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import type { User } from "@/api/types";
+import { useQuery } from "@tanstack/react-query";
+import { profiles } from "@/api/profiles";
 import { keys } from "@/api/query-keys";
-import { request, create } from "@/api/http";
+import { request, json } from "@/api/http";
 import { queryClient } from "@/app/providers";
 import { useDirty } from "@/shared/use-dirty";
+import { AuthForm } from "@/auth/forms";
 import {
   Button,
   Field,
@@ -13,109 +15,98 @@ import {
   Notice,
   ErrorMessage,
 } from "@/components/ui/primitives";
+import { ProfileSelector } from "./profile-selector";
+
 export function CreateUser({ onClose }: { onClose: () => void }) {
-  const [login, setLogin] = useState(""),
-    [email, setEmail] = useState(""),
-    [busy, setBusy] = useState(false),
-    [collision, setCollision] = useState<boolean | undefined>(),
-    [checking, setChecking] = useState(false),
-    [error, setError] = useState<unknown>();
+  const [role, setRole] = useState("profile-admin");
+  const [ids, setIds] = useState<number[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [edited, setEdited] = useState(false);
+  const dirty = edited || ids.length > 0;
+  useDirty(dirty);
   const navigate = useNavigate();
-  useDirty(!!login || !!email);
-  useEffect(() => {
-    if (!login.trim()) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void request<boolean>(
-        "/api/admin/users/check-login/" + encodeURIComponent(login.trim()),
-        { signal: controller.signal },
-      )
-        .then((v) => {
-          if (!controller.signal.aborted) setCollision(v);
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) setError(e);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setChecking(false);
-        });
-    }, 500);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [login]);
+  const available = useQuery({
+    queryKey: keys.profiles,
+    queryFn: ({ signal }) => profiles(signal),
+  });
   function close() {
-    if ((!login && !email) || confirm("Zahodit rozepsaný účet?")) onClose();
+    if (!dirty || confirm("Zahodit rozepsanou pozvánku?")) onClose();
   }
   return (
-    <Modal title="Nový účet" open onClose={close} busy={busy}>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError(null);
-          try {
-            const saved = await create<User>("users", {
-              login: login.trim(),
-              email: email.trim() || null,
-            });
-            await queryClient.invalidateQueries({ queryKey: keys.users });
-            flushSync(onClose);
-            void navigate({
-              to: "/admin/spravci/$userId",
-              params: { userId: String(saved.id) },
-            });
-          } catch (e) {
-            setError(e);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Field label="Login">
-          <input
-            required
-            value={login}
-            onChange={(e) => {
-              setLogin(e.target.value);
-              setCollision(undefined);
-              setError(null);
-              setChecking(!!e.target.value.trim());
-            }}
-          />
-        </Field>
-        {checking ? (
-          <p role="status">Ověřuji login…</p>
-        ) : collision === true ? (
-          <p role="alert">Login je již obsazený.</p>
-        ) : collision === false ? (
-          <p>Login je volný.</p>
-        ) : null}
-        <Field label="E-mail (nepovinný)">
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </Field>
-        <Notice>
-          Založení neposílá pozvánku. Roli, profily a heslo nastavíte následně.
-        </Notice>
-        <ErrorMessage error={error} />
-        <footer>
-          <Button disabled={busy} onClick={close}>
-            Zrušit
-          </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={busy || checking || collision === true || !login.trim()}
-          >
-            Vytvořit účet
-          </Button>
-        </footer>
-      </form>
-    </Modal>
+    <>
+      <Modal title="Pozvat správce" open onClose={close} busy={busy}>
+        <AuthForm
+          submit="Odeslat pozvánku"
+          failure="Pozvánku se nepodařilo vytvořit. Zkontrolujte seznam účtů a zadaný e-mail."
+          secondary={<Button onClick={close}>Zrušit</Button>}
+          onSubmit={async (data) => {
+            setBusy(true);
+            try {
+              const { userId } = await request<{ userId: number }>(
+                "/api/admin/users/invitations",
+                json("POST", {
+                  name: data.get("name"),
+                  email: data.get("email"),
+                  role,
+                  managedProfiles: role === "admin" ? [] : ids,
+                }),
+              );
+              await queryClient.invalidateQueries({ queryKey: keys.users });
+              flushSync(onClose);
+              void navigate({
+                to: "/admin/spravci/$userId",
+                params: { userId: String(userId) },
+              });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <Field label="Jméno">
+            <input name="name" onChange={() => setEdited(true)} />
+          </Field>
+          <Field label="E-mail">
+            <input
+              required
+              type="email"
+              name="email"
+              maxLength={254}
+              onChange={() => setEdited(true)}
+            />
+          </Field>
+          <Field label="Role">
+            <select
+              value={role}
+              onChange={(e) => {
+                setEdited(true);
+                setRole(e.target.value);
+              }}
+            >
+              <option value="profile-admin">Správce profilů</option>
+              <option value="admin">Administrátor</option>
+            </select>
+          </Field>
+          {role === "profile-admin" && (
+            <Button onClick={() => setSelecting(true)}>
+              Vybrat profily ({ids.length})
+            </Button>
+          )}
+          <ErrorMessage error={available.error} />
+          <Notice>
+            Správce si nastaví heslo z pozvánky. Přístup získá pouze do nové
+            administrace.
+          </Notice>
+        </AuthForm>
+      </Modal>
+      {selecting && (
+        <ProfileSelector
+          profiles={available.data || []}
+          ids={ids}
+          onChange={setIds}
+          onClose={() => setSelecting(false)}
+        />
+      )}
+    </>
   );
 }
