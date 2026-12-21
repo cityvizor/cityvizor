@@ -12,9 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ObnovaHeslaRouteImport } from './routes/obnova-hesla'
+import { Route as PozvankaRouteImport } from './routes/pozvanka'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminImportyRouteImport } from './routes/admin.importy'
 import { Route as AdminPrehledRouteImport } from './routes/admin.prehled'
+import { Route as AdminZabezpeceniRouteImport } from './routes/admin.zabezpeceni'
 import { Route as AdminProfilyIndexRouteImport } from './routes/admin.profily.index'
 import { Route as AdminProfilyProfileIdRouteImport } from './routes/admin.profily.$profileId'
 import { Route as AdminSpravciIndexRouteImport } from './routes/admin.spravci.index'
@@ -43,6 +46,16 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ObnovaHeslaRoute = ObnovaHeslaRouteImport.update({
+  id: '/obnova-hesla',
+  path: '/obnova-hesla',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PozvankaRoute = PozvankaRouteImport.update({
+  id: '/pozvanka',
+  path: '/pozvanka',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -56,6 +69,11 @@ const AdminImportyRoute = AdminImportyRouteImport.update({
 const AdminPrehledRoute = AdminPrehledRouteImport.update({
   id: '/prehled',
   path: '/prehled',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminZabezpeceniRoute = AdminZabezpeceniRouteImport.update({
+  id: '/zabezpeceni',
+  path: '/zabezpeceni',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminProfilyIndexRoute = AdminProfilyIndexRouteImport.update({
@@ -131,8 +149,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
+  '/obnova-hesla': typeof ObnovaHeslaRoute
+  '/pozvanka': typeof PozvankaRoute
   '/admin/importy': typeof AdminImportyRoute
   '/admin/prehled': typeof AdminPrehledRoute
+  '/admin/zabezpeceni': typeof AdminZabezpeceniRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/profily/$profileId': typeof AdminProfilyProfileIdRouteWithChildren
   '/admin/spravci/$userId': typeof AdminSpravciUserIdRoute
@@ -150,8 +171,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/obnova-hesla': typeof ObnovaHeslaRoute
+  '/pozvanka': typeof PozvankaRoute
   '/admin/importy': typeof AdminImportyRoute
   '/admin/prehled': typeof AdminPrehledRoute
+  '/admin/zabezpeceni': typeof AdminZabezpeceniRoute
   '/admin': typeof AdminIndexRoute
   '/admin/spravci/$userId': typeof AdminSpravciUserIdRoute
   '/admin/profily': typeof AdminProfilyIndexRoute
@@ -170,8 +194,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
+  '/obnova-hesla': typeof ObnovaHeslaRoute
+  '/pozvanka': typeof PozvankaRoute
   '/admin/importy': typeof AdminImportyRoute
   '/admin/prehled': typeof AdminPrehledRoute
+  '/admin/zabezpeceni': typeof AdminZabezpeceniRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/profily/$profileId': typeof AdminProfilyProfileIdRouteWithChildren
   '/admin/spravci/$userId': typeof AdminSpravciUserIdRoute
@@ -192,8 +219,11 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/login'
+    | '/obnova-hesla'
+    | '/pozvanka'
     | '/admin/importy'
     | '/admin/prehled'
+    | '/admin/zabezpeceni'
     | '/admin/'
     | '/admin/profily/$profileId'
     | '/admin/spravci/$userId'
@@ -211,8 +241,11 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/login'
+    | '/obnova-hesla'
+    | '/pozvanka'
     | '/admin/importy'
     | '/admin/prehled'
+    | '/admin/zabezpeceni'
     | '/admin'
     | '/admin/spravci/$userId'
     | '/admin/profily'
@@ -230,8 +263,11 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/login'
+    | '/obnova-hesla'
+    | '/pozvanka'
     | '/admin/importy'
     | '/admin/prehled'
+    | '/admin/zabezpeceni'
     | '/admin/'
     | '/admin/profily/$profileId'
     | '/admin/spravci/$userId'
@@ -251,6 +287,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRouteWithChildren
   LoginRoute: typeof LoginRoute
+  ObnovaHeslaRoute: typeof ObnovaHeslaRoute
+  PozvankaRoute: typeof PozvankaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -276,6 +314,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/obnova-hesla': {
+      id: '/obnova-hesla'
+      path: '/obnova-hesla'
+      fullPath: '/obnova-hesla'
+      preLoaderRoute: typeof ObnovaHeslaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pozvanka': {
+      id: '/pozvanka'
+      path: '/pozvanka'
+      fullPath: '/pozvanka'
+      preLoaderRoute: typeof PozvankaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/': {
       id: '/admin/'
       path: '/'
@@ -295,6 +347,13 @@ declare module '@tanstack/react-router' {
       path: '/prehled'
       fullPath: '/admin/prehled'
       preLoaderRoute: typeof AdminPrehledRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/zabezpeceni': {
+      id: '/admin/zabezpeceni'
+      path: '/zabezpeceni'
+      fullPath: '/admin/zabezpeceni'
+      preLoaderRoute: typeof AdminZabezpeceniRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/profily/': {
@@ -414,6 +473,7 @@ const AdminProfilyProfileIdRouteWithChildren =
 interface AdminRouteChildren {
   AdminImportyRoute: typeof AdminImportyRoute
   AdminPrehledRoute: typeof AdminPrehledRoute
+  AdminZabezpeceniRoute: typeof AdminZabezpeceniRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminProfilyProfileIdRoute: typeof AdminProfilyProfileIdRouteWithChildren
   AdminSpravciUserIdRoute: typeof AdminSpravciUserIdRoute
@@ -424,6 +484,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminImportyRoute: AdminImportyRoute,
   AdminPrehledRoute: AdminPrehledRoute,
+  AdminZabezpeceniRoute: AdminZabezpeceniRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminProfilyProfileIdRoute: AdminProfilyProfileIdRouteWithChildren,
   AdminSpravciUserIdRoute: AdminSpravciUserIdRoute,
@@ -437,6 +498,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
   LoginRoute: LoginRoute,
+  ObnovaHeslaRoute: ObnovaHeslaRoute,
+  PozvankaRoute: PozvankaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

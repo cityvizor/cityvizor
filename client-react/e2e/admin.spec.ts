@@ -1,8 +1,32 @@
-import { test, expect, token, openProfile, csv, kxx } from "./fixtures";
+import { test, expect, session, openProfile, csv, kxx } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 // Malá sada klíčových průchodů. API je v každém testu nahrazené fixtures;
 // nekontrolujeme pixelové rozměry ani každou kombinaci polí a breakpointů.
+
+test("odhlášení z Better Auth skryje data v druhé kartě i při výpadku ověření", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/react/admin");
+  const other = await context.newPage();
+  await other.goto("/react/admin/spravci/11");
+  const draft = other.getByLabel("Jméno", { exact: true });
+  await draft.fill("Rozpracovaný účet");
+  const refreshed = other.waitForResponse("**/api/account/me");
+  await page.evaluate(() =>
+    localStorage.setItem("cityvizor-auth-change", "fixture-change"),
+  );
+  await refreshed;
+  await expect(draft).toHaveValue("Rozpracovaný účet");
+  await other.route("**/api/account/me", (route) =>
+    route.fulfill({ status: 503 }),
+  );
+  await page.getByRole("button", { name: "Odhlásit" }).click();
+  await expect(
+    other.getByRole("heading", { name: "Přihlášení do administrace" }),
+  ).toBeVisible();
+});
 
 test("přihlášení, mobilní seznam a odhlášení", async ({ page, state }) => {
   state.profiles = Array.from({ length: 35 }, (_, index) => ({
@@ -12,19 +36,18 @@ test("přihlášení, mobilní seznam a odhlášení", async ({ page, state }) =
     url: `obec-${index + 1}`,
   }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => {
-    sessionStorage.setItem("fixture_anonymous", "1");
-    localStorage.removeItem("id_token");
-  });
+  state.session = null;
   await page.goto("/react/login");
-  await page.getByLabel("Login", { exact: true }).fill("spravce");
+  await page
+    .getByLabel("Uživatelské jméno nebo e-mail", { exact: true })
+    .fill("spravce");
   await page.getByLabel("Heslo", { exact: true }).fill("fixture-only");
   await page.getByRole("button", { name: "Přihlásit se" }).click();
   await expect(page.getByText("1–25 z 35 · celkem 35")).toBeVisible();
   expect(
-    state.calls.find((c) => c.path === "/api/account/login")?.body,
+    state.calls.find((c) => c.path === "/api/auth/sign-in/email")?.body,
   ).toEqual({
-    username: "spravce",
+    email: "spravce",
     password: "fixture-only",
   });
   const search = page.getByRole("searchbox", { name: "Hledat profily" });
@@ -60,12 +83,11 @@ test("změna identity vyčistí detail a oprávnění blokují cizí URL", async
     page.getByRole("heading", { name: "Testovací město" }),
   ).toBeVisible();
   state.profiles = [];
-  await page.evaluate(
-    (value) => {
-      localStorage.setItem("id_token", value);
-      window.dispatchEvent(new StorageEvent("storage", { key: "id_token" }));
-    },
-    token("profile-admin", [], 22),
+  state.session = session("profile-admin", [], 22);
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "cityvizor-auth-change" }),
+    ),
   );
   await expect(page.getByText("Nemáte dostupné profily.")).toBeVisible();
   await expect(
@@ -308,7 +330,10 @@ async function dropFiles(page: Page, label: string, ...files: (typeof csv)[]) {
   }
 }
 
-test("změna účtu během uploadu zastaví celou CSV dávku", async ({ page }) => {
+test("změna účtu během uploadu zastaví celou CSV dávku", async ({
+  page,
+  state,
+}) => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const uploads: string[] = [];
@@ -329,21 +354,20 @@ test("změna účtu během uploadu zastaví celou CSV dávku", async ({ page }) 
   await page.getByRole("button", { name: "Pokračovat" }).click();
   await page.getByRole("button", { name: "Odeslat ke zpracování" }).click();
   await expect.poll(() => uploads.length).toBe(1);
-  await page.evaluate(
-    (value) => {
-      localStorage.setItem("id_token", value);
-      window.dispatchEvent(new StorageEvent("storage", { key: "id_token" }));
-    },
-    token("admin", [1], 22),
+  const cancelled = page.waitForEvent("requestfailed", {
+    predicate: (request) =>
+      request.url().endsWith("/api/import/profiles/1/payments"),
+  });
+  state.session = session("admin", [1], 22);
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "cityvizor-auth-change" }),
+    ),
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const response = page.waitForResponse("**/api/import/profiles/1/payments");
   release();
-  await response;
-  // Po návratu odpovědi necháme doběhnout pokračování celé původní dávky.
-  await page.waitForTimeout(300);
+  await cancelled;
   expect(uploads).toHaveLength(1);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("CSV opakuje jen odmítnutý soubor a výsledek je přístupný na mobilu", async ({
@@ -469,120 +493,57 @@ test("PBO používá vlastní importní endpointy a podporované režimy", async
   expect(imports[1].body).toContain('name="aaNames"');
 });
 
-for (const status of [200, 503]) {
-  test(`změna vlastní role při souběhu obnovy JWT a odpovědi ${status}`, async ({
-    page,
-    state,
-  }) => {
-    state.account.role = "admin";
-    const id = state.account.id;
-    const admin = token("admin", [], id);
-    const replacement = admin.replace(/\.fixture$/, ".other-tab");
-    const manager = token("profile-admin", [1], id);
-    const old = Promise.withResolvers<void>();
-    const afterSave = Promise.withResolvers<void>();
-    const renewals: string[] = [];
-    await page.clock.install();
-    await page.addInitScript(
-      (value) => localStorage.setItem("id_token", value),
-      admin,
-    );
-    await page.route("**/api/account/login/renew", async (route) => {
-      renewals.push(route.request().headers().authorization);
-      if (renewals.length === 1) {
-        await old.promise;
-        await route.fulfill({ body: admin }).catch(() => undefined);
-      } else if (renewals.length === 2) {
-        await afterSave.promise;
-        await route.fulfill({ body: manager });
-      } else {
-        await route.fulfill({ status, body: manager });
-      }
-    });
-    const other = await page.context().newPage();
-    try {
-      await page.goto("/react/admin/spravci/11");
-      const role = page.getByRole("combobox", { name: "Role" });
-      await expect(role).toHaveValue("admin");
-      await page.clock.fastForward(30 * 60 * 1000);
-      await expect.poll(() => renewals.length).toBe(1);
-      await role.selectOption("profile-admin");
-      await page.getByRole("button", { name: "Uložit účet" }).click();
-      await expect.poll(() => renewals.length).toBe(2);
-      await expect(page.getByText("Všechny změny uložené")).toBeVisible();
-      expect(
-        state.calls.filter(({ method }) => ["PATCH", "PUT"].includes(method)),
-      ).toEqual([
-        expect.objectContaining({
-          method: "PATCH",
-          body: expect.objectContaining({
-            role: "profile-admin",
-            managedProfiles: [1],
-          }),
-        }),
-      ]);
-
-      const otherUrl = new URL("/session-test", page.url()).href;
-      await other.route(otherUrl, (route) => route.fulfill({ body: "test" }));
-      await other.goto(otherUrl);
-      await other.evaluate(
-        (value) => localStorage.setItem("id_token", value),
-        replacement,
-      );
-      afterSave.resolve();
-      old.resolve();
-      await expect
-        .poll(() => renewals)
-        .toEqual([
-          "Bearer " + admin,
-          "Bearer " + admin,
-          "Bearer " + replacement,
-        ]);
-      if (status === 503) await expect(page).toHaveURL(/\/react\/login$/);
-      else {
-        await expect(
-          page.getByText(
-            "Správa účtů je dostupná pouze globálnímu administrátorovi.",
-          ),
-        ).toBeVisible();
-      }
-      expect(await page.evaluate(() => localStorage.getItem("id_token"))).toBe(
-        status === 200 ? manager : null,
-      );
-    } finally {
-      old.resolve();
-      afterSave.resolve();
-      await other.close();
-    }
-  });
-}
-
-test("změna hesla odešle pouze shodná pole", async ({ page, state }) => {
+test("správce profilu upraví a smaže vlastní účet přes relaci Better Auth", async ({
+  page,
+  state,
+}) => {
+  state.session = session("profile-admin", [1], state.account.id);
   await page.goto("/react/admin/spravci/11");
-  await page
-    .getByRole("button", { name: "Nastavit heslo", exact: true })
-    .click();
-  await page.getByLabel("Nové heslo", { exact: true }).fill("fixture-one");
-  await page.getByLabel("Potvrzení hesla").fill("fixture-one");
-  await page.getByLabel("Nové heslo", { exact: true }).fill("fixture-two");
+  await page.getByLabel("Jméno", { exact: true }).fill("Nové jméno");
+  await page.getByLabel("Kontaktní e-mail").fill("kontakt@example.test");
+  await page.getByRole("button", { name: "Uložit účet" }).click();
+  await expect(page.getByText("Údaje účtu uloženy.")).toBeVisible();
+  expect(state.account).toMatchObject({
+    name: "Nové jméno",
+    email: "kontakt@example.test",
+  });
+  await page.getByRole("button", { name: "Smazat účet" }).click();
+  const password = page.getByLabel("Současné heslo");
+  await password.fill("wrong");
+  await page.getByRole("button", { name: "Smazat", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Uložit heslo" }),
-  ).toBeDisabled();
-  expect(state.calls.filter((c) => c.method === "PATCH")).toHaveLength(0);
-  await page.getByLabel("Potvrzení hesla").fill("fixture-two");
-  await page.getByRole("button", { name: "Uložit heslo" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(state.calls.find((c) => c.method === "PATCH")?.body).toEqual({
-    password: "fixture-two",
+    page.getByText("Současné heslo se nepodařilo ověřit."),
+  ).toBeVisible();
+  await password.fill("fixture-only");
+  await page.getByRole("button", { name: "Smazat", exact: true }).click();
+  await expect(page).toHaveURL(/\/react\/login$/);
+});
+
+test("změna hesla správce profilu používá Better Auth", async ({
+  page,
+  state,
+}) => {
+  state.session = session("profile-admin", [1], state.account.id);
+  await page.goto("/react/admin/spravci/11");
+  await page.getByRole("link", { name: "Změnit heslo" }).click();
+  const change = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Změna hesla" }) });
+  await change.getByLabel("Současné heslo").fill("fixture-only");
+  await change.getByLabel("Nové heslo").fill("new-fixture-pass");
+  await change.getByRole("button", { name: "Změnit heslo" }).click();
+  await expect(page).toHaveURL(/\/react\/login$/);
+  expect(
+    state.calls.find((call) => call.path === "/api/auth/change-password")?.body,
+  ).toEqual({
+    currentPassword: "fixture-only",
+    newPassword: "new-fixture-pass",
   });
 });
 
 test("smazání vlastního účtu přejde na přihlášení", async ({ page, state }) => {
   state.account.role = "admin";
-  await page.addInitScript(
-    (value) => localStorage.setItem("id_token", value),
-    token("admin", [], state.account.id),
-  );
+  state.session = session("admin", [], state.account.id);
   await page.goto("/react/admin/spravci/11");
   await page.getByRole("button", { name: "Smazat účet" }).click();
   const listRequests = () =>
@@ -593,10 +554,10 @@ test("smazání vlastního účtu přejde na přihlášení", async ({ page, sta
     .getByRole("button", { name: "Smazat" })
     .click();
   await expect(page).toHaveURL(/\/react\/login$/);
-  await expect(page.getByLabel("Login", { exact: true })).toBeVisible();
-  expect(
-    await page.evaluate(() => localStorage.getItem("id_token")),
-  ).toBeNull();
+  await expect(
+    page.getByLabel("Uživatelské jméno nebo e-mail", { exact: true }),
+  ).toBeVisible();
+  expect(state.session).toBeNull();
   expect(listRequests()).toBe(before);
 });
 
@@ -605,10 +566,7 @@ test("Přehled správce ukazuje skutečný souhrn bez dědění oprávnění", a
   state,
 }) => {
   const year = new Date().getFullYear();
-  await page.addInitScript(
-    (value) => localStorage.setItem("id_token", value),
-    token("profile-admin", [1]),
-  );
+  state.session = session("profile-admin", [1]);
   state.years = [
     { year, hidden: false, status: "success" },
     { year: year - 1, hidden: false, status: "error" },

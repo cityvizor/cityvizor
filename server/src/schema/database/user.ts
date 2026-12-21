@@ -12,6 +12,8 @@ export interface UserRecord {
 
   lastLogin: string;
   accessVersion: number;
+  authUserId: string | null;
+  disabledAt: string | null;
   loginAttempts: number;
   loginAttemptWindow: string | null;
 }

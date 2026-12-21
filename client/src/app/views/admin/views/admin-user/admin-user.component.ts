@@ -15,6 +15,7 @@ import {
   isLastAdminConflict,
   LAST_ADMIN_MESSAGE,
 } from "app/services/admin.service";
+import { FeatureFlagsService } from "app/services/feature-flags.service";
 import { AuthService } from "app/services/auth.service";
 import { User, Profile } from "app/schema";
 import { BsModalService, BsModalRef } from "ngx-bootstrap/modal";
@@ -35,6 +36,7 @@ export class AdminUserComponent implements OnInit, OnDestroy {
 
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  readonly reactAdmin = inject(FeatureFlagsService).isEnabled("react-admin");
   private adminService = inject(AdminService);
   private authService = inject(AuthService);
   private modalService = inject(BsModalService);

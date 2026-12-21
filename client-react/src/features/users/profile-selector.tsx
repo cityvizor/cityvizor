@@ -28,8 +28,8 @@ export function ProfileSelector({
   return (
     <Modal title="Explicitní přiřazení profilů" open onClose={onClose}>
       <p>
-        Změny jsou součástí návrhu. Na server je odešle až Uložit účet. Děti se
-        nepřiřazují děděním.
+        Výběr se uloží až po odeslání formuláře. Podprofily je potřeba přiřadit
+        samostatně.
       </p>
       <Field label="Hledat profil">
         <input

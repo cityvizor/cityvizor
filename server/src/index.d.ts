@@ -5,6 +5,7 @@ declare global {
     export interface Request {
       user: UserToken;
       verifiedToken?: UserToken;
+      csrfToken?: string;
     }
   }
 }

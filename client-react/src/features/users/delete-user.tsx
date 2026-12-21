@@ -7,7 +7,7 @@ import { request, json } from "@/api/http";
 import { deleteSelfAccount } from "@/api/account";
 import { queryClient } from "@/app/providers";
 import { Confirm, Field } from "@/components/ui/primitives";
-import { logout, useIdentity } from "@/auth/auth-store";
+import { finishSelfDeletion, logout, useIdentity } from "@/auth/auth-store";
 export function DeleteUser({
   user: account,
   selfService = false,
@@ -35,7 +35,8 @@ export function DeleteUser({
             "text",
           );
         if (identity?.id === account.id) {
-          logout();
+          if (selfService) await finishSelfDeletion(account.id);
+          else await logout();
           await navigate({ to: "/login", replace: true, ignoreBlocker: true });
           return;
         }

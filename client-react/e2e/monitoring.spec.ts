@@ -1,4 +1,4 @@
-import { test, expect, token } from "./fixtures";
+import { test, expect, session } from "./fixtures";
 import type { Page } from "@playwright/test";
 const year = new Date().getFullYear();
 const jobs = Array.from({ length: 32 }, (_, i) => ({
@@ -128,16 +128,16 @@ test("navigace správce podle hlavních profilů a zákaz globálních dat", asy
 }) => {
   const calls = await mockMonitoring(page);
   await page.goto("/react/admin/profily");
-  await page.route("**/api/account/login", (route) =>
-    route.fulfill({
-      contentType: "text/plain",
-      body: token("profile-admin", [1, 2]),
-    }),
-  );
+  await page.route("**/api/auth/sign-in/email", (route) => {
+    state.session = session("profile-admin", [1, 2]);
+    return route.fulfill({ json: {} });
+  });
   const count = calls.length;
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("button", { name: "Odhlásit", exact: true }).click();
-  await page.getByLabel("Login", { exact: true }).fill("spravce");
+  await page
+    .getByLabel("Uživatelské jméno nebo e-mail", { exact: true })
+    .fill("spravce");
   await page.getByLabel("Heslo", { exact: true }).fill("fixture-only");
   await page.getByRole("button", { name: "Přihlásit se", exact: true }).click();
   await expect(page).toHaveURL(/\/profily\/1\/prehled$/);
@@ -163,10 +163,10 @@ test("navigace správce podle hlavních profilů a zákaz globálních dat", asy
     parent: i === 0 ? null : 1,
   }));
   state.profiles.push(...extraProfiles);
-  await page.evaluate(
-    (value) => localStorage.setItem("id_token", value),
-    token("profile-admin", [1, ...extraProfiles.map((p) => p.id)]),
-  );
+  state.session = session("profile-admin", [
+    1,
+    ...extraProfiles.map((p) => p.id),
+  ]);
   state.years = [{ year, hidden: false, status: "error", validity: null }];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -200,10 +200,7 @@ test("navigace správce podle hlavních profilů a zákaz globálních dat", asy
   expect(errors).toEqual([]);
   expect(calls).toHaveLength(count);
 
-  await page.evaluate(
-    (value) => localStorage.setItem("id_token", value),
-    token("profile-admin", [2]),
-  );
+  state.session = session("profile-admin", [2]);
   await page.goto("/react/admin");
   await expect(page).toHaveURL(/\/profily\/?$/);
   await page

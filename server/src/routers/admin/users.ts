@@ -4,7 +4,9 @@ import bcrypt from "bcryptjs";
 import { Knex } from "knex";
 
 import { db } from "../../db";
+import { isFeatureEnabled, REACT_ADMIN_FEATURE } from "../../feature-flags";
 import { UserRecord, UserProfileRecord } from "../../schema";
+import { revokePendingInvitations } from "../../auth/invitations";
 
 import acl from "express-dynacl";
 
@@ -30,7 +32,8 @@ router.get("/", async (req, res, next) => {
       "login",
       "name",
       "email",
-      "lastLogin"
+      "lastLogin",
+      "disabledAt"
     );
     const profileAdmins = users.filter(user => user.role === "profile-admin");
     const assignments = profileAdmins.length
@@ -73,10 +76,20 @@ router.get("/check-login/:login", async (req, res) => {
 });
 
 router.get("/:user", async (req, res) => {
-  const user: Partial<UserRecord> | undefined = await db<UserRecord>(
-    "app.users"
-  )
-    .select("id", "login", "role", "name", "email", "lastLogin")
+  const user = await db("app.users")
+    .select(
+      "id",
+      "login",
+      "role",
+      "name",
+      "email",
+      "lastLogin",
+      "disabledAt",
+      db.raw("auth_user_id IS NULL AND password IS NULL AS can_invite"),
+      db.raw(`(password IS NOT NULL OR auth_user_id IS NOT NULL) AND NOT EXISTS (
+        SELECT 1 FROM cityvizor_auth."user" a WHERE a.id = auth_user_id AND a."emailVerified"
+      ) AS can_recover`)
+    )
     .where("id", req.params.user)
     .first();
 
@@ -95,6 +108,9 @@ router.get("/:user", async (req, res) => {
     name: user.name,
     email: user.email,
     lastLogin: user.lastLogin,
+    disabledAt: user.disabledAt,
+    canInvite: user.canInvite,
+    canRecover: user.canRecover && user.id !== req.user.id,
     managedProfiles,
   });
 });
@@ -157,22 +173,33 @@ async function replaceProfiles(
 
 async function mayRemoveAdmin(trx: Knex.Transaction, id: number) {
   const admins = await trx<UserRecord>("app.users")
-    .select("id", "login", "password")
+    .select("id", "authUserId", "login", "password")
     .where({ role: "admin" })
+    .whereNull("disabledAt")
     .orderBy("id")
     .forUpdate();
   const target = admins.find(admin => admin.id === id);
   if (!target) return true;
+  const reactAdmin = await isFeatureEnabled(REACT_ADMIN_FEATURE, trx);
+  const active = await trx.raw<{ rows: { id: string }[] }>(
+    `SELECT "userId" AS id FROM cityvizor_auth.account
+      WHERE "providerId" = 'credential' AND password <> '' AND "userId" = ANY (?::text[])`,
+    [admins.map(admin => admin.authUserId).filter(Boolean)]
+  );
+  const ids = new Set(active.rows.map(row => row.id));
+  const usable = (admin: typeof target) =>
+    Boolean(admin.login && admin.password) ||
+    (reactAdmin && ids.has(admin.authUserId || ""));
   return admins.some(
-    admin =>
-      admin.id !== id &&
-      (!target.login || !target.password || (admin.login && admin.password))
+    admin => admin.id !== id && (!usable(target) || usable(admin))
   );
 }
 
 router.post("/", async (req, res) => {
   if (!validUserFields(req.body, true)) return res.sendStatus(400);
   const { login, name, email, role, password, managedProfiles } = req.body;
+  if (req.csrfToken || (await isFeatureEnabled(REACT_ADMIN_FEATURE)))
+    return res.sendStatus(403);
   const hash =
     password === undefined ? undefined : await bcrypt.hash(password, 10);
 
@@ -194,6 +221,11 @@ router.patch("/:user", async (req, res) => {
   if (!validUserFields(req.body, false)) return res.sendStatus(400);
   const id = Number(req.params.user);
   const { login, name, email, role, password, managedProfiles } = req.body;
+  if (
+    password !== undefined &&
+    (req.csrfToken || (await isFeatureEnabled(REACT_ADMIN_FEATURE)))
+  )
+    return res.sendStatus(403);
   const hash =
     password === undefined ? undefined : await bcrypt.hash(password, 10);
 
@@ -206,7 +238,20 @@ router.patch("/:user", async (req, res) => {
       return 409;
 
     const account = trx<UserRecord>("app.users").where({ id });
-    if (!(await account.clone().select("id").forUpdate().first())) return 404;
+    const existing = await account
+      .clone()
+      .select("id", "authUserId", "login")
+      .forUpdate()
+      .first();
+    if (!existing) return 404;
+    if (password !== undefined && existing.authUserId) return 403;
+    if (
+      login !== undefined &&
+      login !== existing.login &&
+      (existing.authUserId ||
+        (await isFeatureEnabled(REACT_ADMIN_FEATURE, trx)))
+    )
+      return 403;
 
     if ([login, name, email, role, hash].some(value => value !== undefined)) {
       await account.update({
@@ -231,6 +276,60 @@ router.patch("/:user", async (req, res) => {
 
   if (status === 409) return res.status(409).send(lastAdminError);
   return res.sendStatus(status);
+});
+
+router.patch("/:user/status", async (req, res) => {
+  const { disabled } = req.body ?? {};
+  if (typeof disabled !== "boolean") return res.sendStatus(400);
+
+  const id = Number(req.params.user);
+  const outcome = await db.transaction(async trx => {
+    const account = trx<UserRecord>("app.users").where({ id });
+    const initial = await account.clone().first("authUserId");
+    if (!initial) return { status: 404 };
+
+    // Take the identity lock before row locks, matching the authentication paths.
+    if (initial.authUserId) {
+      const { rows } = await trx.raw(
+        "SELECT cityvizor_auth.try_identity_lock(?) AS acquired",
+        [initial.authUserId]
+      );
+      if (!rows[0].acquired) return { status: 409, code: "ACCOUNT_BUSY" };
+    }
+
+    if (disabled && !(await mayRemoveAdmin(trx, id)))
+      return { status: 409, code: "LAST_ADMIN" };
+    const target = await account
+      .clone()
+      .forUpdate()
+      .first("authUserId", "disabledAt");
+    if (!target) return { status: 404 };
+    if (target.authUserId !== initial.authUserId)
+      return { status: 409, code: "ACCOUNT_BUSY" };
+    if (Boolean(target.disabledAt) === disabled) return { status: 204 };
+
+    // Record the acting admin before the access version trigger revokes recovery links.
+    if (disabled) await revokePendingInvitations(trx, req.user.id, id);
+    await account.update({
+      disabledAt: disabled ? trx.fn.now() : null,
+      accessVersion: trx.raw("access_version + 1"),
+      loginAttempts: 0,
+      loginAttemptWindow: null,
+    });
+    if (disabled && target.authUserId) {
+      await trx("cityvizor_auth.session")
+        .whereRaw('"userId" = ?', [target.authUserId])
+        .delete();
+      await trx("cityvizor_auth.verification")
+        .where({ value: target.authUserId })
+        .delete();
+    }
+    return { status: 204 };
+  });
+
+  if (outcome.code)
+    return res.status(outcome.status).json({ code: outcome.code });
+  return res.sendStatus(outcome.status);
 });
 
 router.delete("/:user", async (req, res) => {

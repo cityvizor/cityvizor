@@ -19,6 +19,14 @@ services:
     container_name: server.cityvizor
     environment:
       NODE_ENV: local
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_EMAIL_FROM: ${BETTER_AUTH_EMAIL_FROM:-}
+      EMAIL_SMTP: ${EMAIL_SMTP:-}
+      EMAIL_PORT: ${EMAIL_PORT:-}
+      EMAIL_USER: ${EMAIL_USER:-}
+      EMAIL_PASSWORD: ${EMAIL_PASSWORD:-}
+      BETTER_AUTH_TRUSTED_PROXIES: ${BETTER_AUTH_TRUSTED_PROXIES:-}
     volumes:
       - ./data:/home/node/app/data
     depends_on:

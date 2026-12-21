@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Link, Outlet, Navigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   Building2,
   Users,
@@ -15,14 +16,17 @@ import { Button, Notice } from "@/components/ui/primitives";
 import { useAssignedProfiles } from "@/features/profiles/use-assigned-profiles";
 export function Shell() {
   const identity = useIdentity();
+
   const { mainProfiles, loading, error } = useAssignedProfiles();
   const [open, setOpen] = useState(false);
-  if (!identity) return <Navigate to="/login" />;
+  const signOut = () =>
+    void logout().catch(() => toast.error("Odhlášení se nepodařilo."));
+  if (!identity) return <Navigate to="/login" replace ignoreBlocker />;
   if (!hasAccess())
     return (
       <main className="login">
         <Notice>Tento účet nemá přístup do administrace.</Notice>
-        <Button onClick={logout}>Odhlásit</Button>
+        <Button onClick={signOut}>Odhlásit</Button>
       </main>
     );
   const admin = hasRole("admin");
@@ -39,8 +43,8 @@ export function Shell() {
         </Link>
       </strong>
       <small>{admin ? "Globální administrátor" : "Správce profilů"}</small>
-      <a href="/admin/">Původní administrace</a>
-      <Button onClick={logout}>
+      <Link to="/admin/zabezpeceni">Zabezpečení účtu</Link>
+      <Button onClick={signOut}>
         <LogOut size={16} />
         Odhlásit
       </Button>

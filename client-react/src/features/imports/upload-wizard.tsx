@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useProfile } from "@/features/profiles/profile-shell";
 import { request, ApiError } from "@/api/http";
 import { keys } from "@/api/query-keys";
-import { decodeIdentity, identityScope } from "@/auth/session";
+import { getAuthContext } from "@/auth/auth-store";
 import { queryClient } from "@/app/providers";
 import { Button, Field, Modal, ErrorMessage } from "@/components/ui/primitives";
 import {
@@ -32,9 +32,7 @@ export function UploadWizard({
     [results, setResults] = useState<UploadResult[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
-  const [scope] = useState(() =>
-    identityScope(decodeIdentity(localStorage.getItem("id_token"))),
-  );
+  const [scope] = useState(() => getAuthContext().scope);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -96,9 +94,7 @@ export function UploadWizard({
       onClose();
   }
   async function send(selected: UploadTask[]) {
-    const isCurrent = () =>
-      mounted.current &&
-      scope === identityScope(decodeIdentity(localStorage.getItem("id_token")));
+    const isCurrent = () => mounted.current && !scope.aborted;
     if (!isCurrent()) return;
     setBusy(true);
     setStep(4);

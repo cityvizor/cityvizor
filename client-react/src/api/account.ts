@@ -15,27 +15,15 @@ export const updateSelfAccount = (
     expectedAccountId,
   });
 
-export const updateSelfPassword = (
-  id: number,
-  currentPassword: string,
-  password: string,
-) =>
-  submitWithPassword(selfAccountPath + "/password", id, "PATCH", {
-    currentPassword,
-    password,
-  });
-
-export const deleteSelfAccount = (id: number, currentPassword: string) =>
-  submitWithPassword(selfAccountPath, id, "DELETE", { currentPassword });
-
-async function submitWithPassword(
-  path: string,
+export async function deleteSelfAccount(
   expectedAccountId: number,
-  method: "PATCH" | "DELETE",
-  fields: { currentPassword: string; password?: string },
+  currentPassword: string,
 ) {
   try {
-    await request(path, { ...json(method, fields), expectedAccountId });
+    await request(selfAccountPath, {
+      ...json("DELETE", { currentPassword }),
+      expectedAccountId,
+    });
   } catch (error) {
     if (error instanceof ApiError && error.status === 422)
       throw new Error("Současné heslo se nepodařilo ověřit.", { cause: error });

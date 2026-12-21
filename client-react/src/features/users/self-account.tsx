@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { selfAccount, updateSelfAccount } from "@/api/account";
 import type { User } from "@/api/types";
 import { queryClient } from "@/app/providers";
-import { renew } from "@/auth/auth-store";
+import { refreshAuth } from "@/auth/auth-store";
 import {
   Button,
   ErrorMessage,
@@ -12,7 +13,6 @@ import {
 } from "@/components/ui/primitives";
 import { useDirty } from "@/shared/use-dirty";
 import { DeleteUser } from "./delete-user";
-import { Password } from "./password";
 
 const selfAccountKey = (id: number) => ["self-account", id] as const;
 
@@ -40,7 +40,7 @@ function SelfAccountEditor({ account }: { account: User }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [saved, setSaved] = useState(false);
-  const [dialog, setDialog] = useState<"password" | "delete">();
+  const [deleting, setDeleting] = useState(false);
   const name = draft.name ?? account.name ?? "";
   const email = draft.email ?? account.email ?? "";
   const nameChanged = name !== (account.name ?? "");
@@ -69,7 +69,7 @@ function SelfAccountEditor({ account }: { account: User }) {
             queryClient.setQueryData(key, updated);
             setDraft({});
             setSaved(true);
-            await renew();
+            await refreshAuth(true);
           } catch (error) {
             setError(error);
           } finally {
@@ -93,7 +93,7 @@ function SelfAccountEditor({ account }: { account: User }) {
                   }}
                 />
               </Field>
-              <Field label="E-mail">
+              <Field label="Kontaktní e-mail">
                 <input
                   type="email"
                   value={email}
@@ -124,30 +124,21 @@ function SelfAccountEditor({ account }: { account: User }) {
       <section className="card">
         <h2>Bezpečnost účtu</h2>
         <div className="toolbar">
-          <Button disabled={busy} onClick={() => setDialog("password")}>
-            Změnit heslo
-          </Button>
+          <Link to="/admin/zabezpeceni">Změnit heslo</Link>
           <Button
             disabled={busy}
             variant="danger"
-            onClick={() => setDialog("delete")}
+            onClick={() => setDeleting(true)}
           >
             Smazat účet
           </Button>
         </div>
       </section>
-      {dialog === "password" && (
-        <Password
-          user={account}
-          selfService
-          onClose={() => setDialog(undefined)}
-        />
-      )}
-      {dialog === "delete" && (
+      {deleting && (
         <DeleteUser
           user={account}
           selfService
-          onClose={() => setDialog(undefined)}
+          onClose={() => setDeleting(false)}
         />
       )}
     </>

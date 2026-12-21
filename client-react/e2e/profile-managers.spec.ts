@@ -1,4 +1,4 @@
-import { test, expect, token } from "./fixtures";
+import { test, expect, session } from "./fixtures";
 test("správci konkrétního profilu pro admina i správce bez globálního seznamu", async ({
   page,
   state,
@@ -9,10 +9,7 @@ test("správci konkrétního profilu pro admina i správce bez globálního sezn
       .getByRole("table")
       .getByRole("link", { name: state.account.name, exact: true }),
   ).toHaveAttribute("href", "/react/admin/spravci/11");
-  await page.addInitScript(
-    (value) => localStorage.setItem("id_token", value),
-    token("profile-admin", [1]),
-  );
+  state.session = session("profile-admin", [1]);
   await page.goto("/react/admin/profily/1/spravci");
   const table = page.getByRole("table");
   await expect(

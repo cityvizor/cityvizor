@@ -7,6 +7,7 @@ import {
   signal,
 } from "@angular/core";
 import { AdminService, LAST_ADMIN_MESSAGE } from "app/services/admin.service";
+import { FeatureFlagsService } from "app/services/feature-flags.service";
 import { AuthService } from "app/services/auth.service";
 import { HttpErrorResponse } from "@angular/common/http";
 import { BsModalRef, BsModalService, ModalOptions } from "ngx-bootstrap/modal";
@@ -47,6 +48,7 @@ import { TranslatePipe } from "@ngx-translate/core";
   ],
 })
 export class AdminUserListComponent implements OnInit {
+  readonly reactAdmin = inject(FeatureFlagsService).isEnabled("react-admin");
   private adminService = inject(AdminService);
   private authService = inject(AuthService);
   private modalService = inject(BsModalService);
